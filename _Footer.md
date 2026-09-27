@@ -1,1 +1,1 @@
-[GT Performance](https://github.com/wpgaurav/gt-performance) · GPL-2.0-or-later · Issues and pull requests welcome
+[GT Performance on WordPress.org](https://wordpress.org/plugins/gt-performance/) · [Changelog](https://products.gatilab.com/changelogs/gt-performance/) · [Roadmap](https://products.gatilab.com/roadmaps/gt-performance/) · GPL-2.0-or-later · [Issues and pull requests welcome](https://github.com/wpgaurav/gt-performance/issues)

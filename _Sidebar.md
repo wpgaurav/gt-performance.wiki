@@ -7,8 +7,9 @@
 
 **Caching**
 - [Page Cache](Page-Cache)
+- [Cache Warming](Cache-Warming)
+- [Purging](Purging)
 - [Cache Exclusions](Cache-Exclusions)
-- [Private Islands](Private-Islands)
 - [Commerce Safety](Commerce-Safety)
 
 **Optimization**
@@ -24,9 +25,10 @@
 
 **Operations**
 - [Diagnostics](Diagnostics)
+- [Tools](Tools)
 - [Troubleshooting](Troubleshooting)
 - [Database Cleanup](Database-Cleanup)
-- [Fleet Console](Fleet-Console)
+- [AI and MCP](AI-and-MCP)
 - [Integrations](Integrations)
 
 **Reference**
@@ -35,3 +37,10 @@
 - [Hooks Reference](Hooks-Reference)
 - [Constants Reference](Constants-Reference)
 - [External Services](External-Services)
+- [Architecture](Architecture)
+
+**Links**
+- [WordPress.org](https://wordpress.org/plugins/gt-performance/)
+- [Product page](https://gauravtiwari.org/product/gt-performance/)
+- [Changelog](https://products.gatilab.com/changelogs/gt-performance/)
+- [Roadmap](https://products.gatilab.com/roadmaps/gt-performance/)

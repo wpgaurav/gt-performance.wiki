@@ -4,42 +4,108 @@ Detects and coordinates with xCloud's own caching layers rather than fighting th
 
 ## Why this exists
 
-If your host already runs a page cache and a Cloudflare layer, and a plugin also manages a page cache and a Cloudflare rule, you get results nobody can explain: purges that do nothing, stale pages that outlive every TTL you set, and two rule sets disagreeing about which paths bypass.
+A site on xCloud can have up to three cache layers GT Performance does not run: xCloud's host page cache, its free Cloudflare edge cache, and the separate **Cloudflare Enterprise** add-on. If a plugin also manages a page cache and a Cloudflare rule on top of those, you get purges that do nothing, stale pages that outlive every TTL you set, and two rule sets disagreeing about which paths bypass.
 
-The integration's job is to establish **who owns what** and then stay out of the way.
+The integration's job is to establish **who owns what**, purge the host layers it is allowed to purge, and otherwise stay out of the way.
 
 ## Connect
 
-Enter your xCloud API token (needs `read:sites` and `write:sites`) and your domain or site UUID under **Integrations**. Or:
+On the **Integrations** tab, in the **xCloud and Cloudflare Enterprise** panel:
+
+1. Turn on **Enable xCloud cache integration**.
+2. Enter an **xCloud API token** with the `read:sites` and `write:sites` scopes. It is encrypted in WordPress, and a blank field on save keeps the saved token.
+3. Optionally set **xCloud site domain** (blank uses this site's home domain) or **xCloud site UUID** (blank is discovered from the exact domain).
+4. Save, then click **Connect/refresh xCloud** in the **xCloud cache status** panel that appears.
+
+The token can come from `wp-config.php` instead, which takes precedence over the saved one:
 
 ```php
 define( 'GTPERF_XCLOUD_API_TOKEN', '…' );
 ```
 
-```bash
-wp gt-performance xcloud
-```
+`GTPERF_XCLOUD_API_BASE_URL` overrides the API base URL, which defaults to `https://app.xcloud.host`. See [Constants Reference](Constants-Reference).
+
+## What a refresh does
+
+Status is read only when you ask for it. A refresh:
+
+1. Finds the site by saved UUID, or by an exact match on its primary domain.
+2. Reads the site's cache settings from the xCloud Public API.
+3. Resolves the numeric server and site IDs the Enterprise add-on uses. These add-on routes are capability-detected because xCloud has not published them in its Public API catalog. If xCloud does not expose them, the refresh fails.
+4. Reads the Enterprise add-on's traffic for the last 12 hours. The add-on counts as present only when that call answers that it is available.
+5. Saves the results and turns the integration on.
 
 ## What it reports
 
-- Server and site identifiers, and the stack
-- Whether xCloud's page cache is on, and which source serves it
-- Whether xCloud's Redis is on, and whether Object Cache Pro is present
-- Whether the free edge cache is on
-- Whether the **Cloudflare Enterprise add-on** is available, plus its request counts and hit percentage
+The **xCloud cache status** panel shows:
+
+| Field | Meaning |
+|---|---|
+| Site | The matched xCloud domain |
+| Stack | The server stack xCloud reports |
+| Page cache | Whether xCloud's host page cache is on |
+| Redis | Whether xCloud's Redis object cache is on |
+| Object Cache Pro | Whether Object Cache Pro is on |
+| Cloudflare Enterprise | **Active through xCloud** or **Not detected** |
+| Enterprise edge traffic (12h) | Requests served by Cloudflare, total requests, and the hit percentage |
+| Free xCloud edge cache | Whether xCloud's free Cloudflare edge cache is on |
+| Last checked | When the status was last refreshed |
+| Last xCloud purge | When host purge routing last ran, including runs that failed or had nothing to purge |
+
+When xCloud returns a dashboard link for the site, **Open this site in xCloud** appears next to the refresh button. If xCloud's Redis or Object Cache Pro already owns `object-cache.php`, the **Object Cache** tab shows the drop-in as owned by another plugin and GT Performance leaves it alone. See [Redis Object Cache](Redis-Object-Cache).
 
 ## Edge ownership
 
-When xCloud's Cloudflare Enterprise add-on is the active owner, GT Performance **refuses** to also manage a Cloudflare rule and reports the conflict instead of quietly creating a second one. Disable one or the other; do not run both.
+xCloud **owns the edge** when the integration is on and xCloud reports either the Cloudflare Enterprise add-on or its free edge cache. While it does, GT Performance:
 
-This is the single most useful thing the integration does, and it is a refusal rather than a feature.
+- stops sending its own automatic [Cloudflare](Cloudflare) purges,
+- refuses **Connect/sync Cloudflare** and `wp gt-performance cloudflare sync` rather than creating a second rule,
+- fails the Cloudflare connection check at **Edge ownership**,
+- and, while direct Cloudflare is also enabled, shows **Resolve edge ownership** in the status panel and a warning in the health report and `wp gt-performance doctor`.
+
+Disable one or the other; do not run both. This refusal is the most useful thing the integration does.
 
 ## Host cache purging
 
-Purges reach xCloud's own layers where the API allows it. Note that Cloudflare Enterprise purge is **not** available through the xCloud Public API token — use the Purge control in the xCloud Enterprise dashboard for that layer.
+After every GT Performance origin purge (a URL purge or a full purge), the integration sends at most **one** host purge per request, chosen from the last refreshed state:
 
-That limitation produces a specific, confusing symptom: `cloudflare purge` reports success, and the copy visitors receive does not change, because it is held by a layer your token cannot address. Verify a true origin render with a cache-busting query parameter rather than re-fetching the bare URL. See [Troubleshooting](Troubleshooting).
+| xCloud state | What GT Performance does |
+|---|---|
+| Cloudflare Enterprise detected | Nothing. Fails closed and records the reason (see below). |
+| Free edge cache on | Purges all host cache layers for the site, including the free edge cache |
+| Host page cache on | Purges only the host page cache, without flushing object caches |
+| Neither | Nothing to purge |
+
+These are site-wide host purges: GT Performance does not send individual URLs to xCloud. The result is recorded as **Last xCloud purge**. With **Diagnostic logging** on, failures are also written to the plugin's diagnostic log.
+
+### Cloudflare Enterprise purge is manual
+
+The xCloud Public API token can read Enterprise analytics but cannot purge the Enterprise layer; that action needs an xCloud dashboard session. GT Performance fails closed instead of sending a broad host purge-all request. Use the **Purge** control in the xCloud Enterprise dashboard for that layer.
+
+That produces a specific symptom: an origin purge succeeds, and the copy visitors receive does not change, because it is held by a layer your token cannot address. Verify a true origin render with a cache-busting query parameter rather than re-fetching the bare URL (see [Cloudflare](Cloudflare#host-managed-layers)), then purge Enterprise from the xCloud dashboard. See [Troubleshooting](Troubleshooting).
+
+### Keep commerce HTML out of Enterprise page caching
+
+When the Enterprise add-on is detected, the status panel warns: keep xCloud Enterprise **Edge Page Caching** off unless xCloud provides request-level bypass rules. Live testing found its page-cache rule overrides origin `no-store` directives and caches cart, checkout, account, and receipt HTML. Enterprise static caching, WAF, and the add-on's other features can stay on. See [Commerce Safety](Commerce-Safety).
+
+## WP-CLI
+
+```bash
+wp gt-performance xcloud            # status (default): saved state, no API call
+wp gt-performance xcloud refresh    # query xCloud and save the results
+wp gt-performance xcloud purge      # run the same host purge routing now
+```
+
+`xcloud purge` fails with the Enterprise message when the add-on is detected. See [WP-CLI](WP-CLI).
+
+## Settings history
+
+xCloud settings are never exported, imported, or restored by settings history. See [Tools](Tools).
+
+## Source
+
+[XCloudModule.php](https://github.com/wpgaurav/gt-performance/blob/main/src/XCloud/XCloudModule.php) · [SiteService.php](https://github.com/wpgaurav/gt-performance/blob/main/src/XCloud/SiteService.php) · [EdgeOwnership.php](https://github.com/wpgaurav/gt-performance/blob/main/src/XCloud/EdgeOwnership.php) · [ApiClient.php](https://github.com/wpgaurav/gt-performance/blob/main/src/XCloud/ApiClient.php)
 
 ## Related
 
-[Cloudflare](Cloudflare) · [Diagnostics](Diagnostics) · [Troubleshooting](Troubleshooting)
+[Cloudflare](Cloudflare) · [Integrations](Integrations) · [Diagnostics](Diagnostics) · [Troubleshooting](Troubleshooting) · [External Services](External-Services)

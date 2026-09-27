@@ -1,8 +1,22 @@
 # Upgrading
 
-## From 1.0.0 or earlier — read this first
+Updates come from WordPress.org. Update the plugin the usual way, from **Plugins** or **Dashboard > Updates**, or with `wp plugin update gt-performance`. The full release history is in the [changelog](https://products.gatilab.com/changelogs/gt-performance/).
 
-Releases up to 1.0.0 installed a **generated** `advanced-cache.php` that hard-codes the list of runtime files it loads. Later releases moved those files around. When the plugin files are replaced but that old drop-in is still on disk, it loads a class list that no longer matches and raises a fatal from `wp-settings.php` — before WordPress can catch it, so the front end and wp-admin go down together.
+After an update that changes the plugin's database tables, the first wp-admin page load or WP-CLI command upgrades them. Front-end requests never run the upgrade, so sign in to wp-admin once after updating.
+
+## Moving from the gauravtiwari.org build
+
+Copies downloaded from the gauravtiwari.org store before the WordPress.org listing carry an `Update URI: false` header, so WordPress never offers them directory updates. Switch once:
+
+1. Download [gt-performance.zip](https://downloads.wordpress.org/plugin/gt-performance.zip) from WordPress.org.
+2. Go to **Plugins > Add New Plugin > Upload Plugin**, choose the ZIP, and click **Replace current with uploaded**.
+3. Open GT Performance once in wp-admin so any table upgrade runs, then confirm with `wp gt-performance doctor`.
+
+The files are replaced in place under the same `gt-performance` folder, so settings, tables, and the cache carry over. The WordPress.org package has no licensing code, so the old license screen disappears. Updates arrive from WordPress.org from then on.
+
+## From 1.0.0 or earlier: read this first
+
+Releases up to 1.0.0 installed a **generated** `advanced-cache.php` that hard-codes the list of runtime files it loads. Later releases moved those files. When the plugin files are replaced but that old drop-in is still on disk, it loads a class list that no longer matches and raises a fatal from `wp-settings.php`, before WordPress can catch it, so the front end and wp-admin go down together.
 
 ### The safe order
 
@@ -16,7 +30,7 @@ Releases up to 1.0.0 installed a **generated** `advanced-cache.php` that hard-co
   php gt-performance-migrate.php /path/to/wordpress --apply
   ```
 
-- Or delete `wp-content/advanced-cache.php` by hand, update, then sign in to wp-admin once.
+- Or delete `wp-content/advanced-cache.php` by hand, update, then reinstall the drop-in from the GT Performance Dashboard.
 
 ### If you already updated and the site is down
 
@@ -24,13 +38,9 @@ Releases up to 1.0.0 installed a **generated** `advanced-cache.php` that hard-co
 rm wp-content/advanced-cache.php
 ```
 
-That restores the site immediately — an absent drop-in just means no page cache. Sign in to wp-admin once and a correct drop-in is republished.
+That restores the site immediately. An absent drop-in just means no page cache. Then reinstall the drop-in from the Dashboard.
 
-You cannot fix this with WP-CLI, because WP-CLI boots WordPress and hits the same fatal. It has to be the filesystem.
-
-### The build distributed from gauravtiwari.org
-
-That build carries a migrator that handles this automatically **when updating from 1.0.4 or later**. It cannot help when updating *from* a version older than itself: WordPress fires the upgrade hook in a request whose plugin code was loaded before the swap, so a version that predates the migrator has nothing registered to run. Coming from 1.0.0, use the repair script.
+You can't fix this with WP-CLI, because WP-CLI boots WordPress and hits the same fatal. It has to be the filesystem.
 
 ## Renamed constants
 
@@ -41,28 +51,18 @@ Everything moved from `GTP_` to `GTPERF_` in 1.0.1, with no compatibility shim. 
 GTP_REDIS_HOST                  →  GTPERF_REDIS_HOST
 GTP_CLOUDFLARE_API_TOKEN        →  GTPERF_CLOUDFLARE_API_TOKEN
 GTP_XCLOUD_API_TOKEN            →  GTPERF_XCLOUD_API_TOKEN
-GTP_FLEET_SIGNING_SECRET        →  GTPERF_FLEET_SIGNING_SECRET
-GTP_LICENSE_KEY                 →  GTPERF_LICENSE_KEY   (store build only)
 ```
 
-Settings saved in the dashboard need no action. Licenses saved in the dashboard still decrypt.
+The same applies to every other `GTP_` constant. [Constants Reference](Constants-Reference) lists the ones read today. Settings saved in the dashboard need no action.
 
-The **Private Islands shortcode** also changed:
+## What is on disk now
 
-```
-[gtp_private_island id="cart_count"]      →  [gtperf_private_island id="cart_count"]
-```
-
-If you placed it in post content or a template, update it.
-
-## What changes on disk
-
-| Before 1.0.1 | 1.0.1 onward |
+| Before 1.0.1 | Current |
 |---|---|
-| `cache/gt-performance/config.php` | `config.json.php` |
-| `cache/gt-performance/redis-config.php` | `redis-config.json.php` |
+| `cache/gt-performance/config.php` | `config.json` (authenticated, encrypted) |
+| `cache/gt-performance/redis-config.php` | `redis-config.json` (authenticated, encrypted) |
 | `pages/**/<hash>.meta.php` | `<hash>.meta.json` |
-| generated `advanced-cache.php` | copied from `dropins/` |
+| generated `advanced-cache.php` | copied from the plugin's `dropins/` folder |
 | tables `wp_gtp_*` | `wp_gtperf_*` |
 
 Cached pages regenerate on their own. The repair script removes the leftovers.
@@ -71,13 +71,17 @@ Cached pages regenerate on their own. The repair script removes the leftovers.
 
 | Version | Why it matters |
 |---|---|
-| **1.0.5** | Uninstall now removes the cache directory when data removal is enabled |
-| **1.0.4** | Upgrade compatibility code removed; store build gained a migrator |
-| **1.0.3** | Fixed the License screen's buttons returning a blank page |
+| **1.1.0** | Sign in to wp-admin (or run any WP-CLI command) after updating so the table upgrade runs. The Cache tab is now **Page Cache**, and **CSS Status**, **Object Cache**, **Database**, and **AI & MCP** tabs were added. |
+| **1.0.14** | Click **Connect/sync Cloudflare** on the Cloudflare tab once, so the managed Cache Rule allows the plugin's own purge requests. Unrelated Cloudflare rules are preserved. |
+| **1.0.13** | Runtime configuration became authenticated, encrypted JSON, and both drop-ins were migrated to read it. Legacy configuration files are removed after migration. |
+| **1.0.11** | JavaScript minification stopped writing JavaScript files. Results are stored in WordPress and delivered through signed URLs. |
+| **1.0.8** | Activation stops on multisite. The WordPress revision limit control was removed. Cloudflare edge lifetime respects the origin's `Cache-Control` by default. Review Optimization and Cloudflare settings after updating across this version. |
+| **1.0.5** | Uninstall removes the cache directory when data removal is enabled |
+| **1.0.4** | Upgrade compatibility code removed. From 1.0.0 or earlier, replace the drop-in first (see above). |
 | **1.0.2** | Fixed **every** admin button returning a blank page on 1.0.1 |
-| **1.0.1** | Configuration and metadata became inert JSON; drop-in became a copied file; `:focus-visible` no longer pruned from CSS |
+| **1.0.1** | Configuration and metadata became inert JSON; the drop-in became a copied file; `GTP_` became `GTPERF_` |
 
-If you are on 1.0.1, update — its admin controls do not work.
+If you're on 1.0.1, update. Its admin controls don't work.
 
 ## Related
 
