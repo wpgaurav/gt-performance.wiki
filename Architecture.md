@@ -18,12 +18,12 @@ Every module implements one interface, [`Module`](https://github.com/wpgaurav/gt
 |---|---|
 | Every request | Page cache, CDN, queue, commerce, Core Forms and plugin compatibility, optimization, database cleanup, settings history |
 | When the Abilities API exists (WordPress 6.9+) | AI abilities |
-| Admin, cron, AJAX, WP-CLI, REST, or a request with a login cookie | Cloudflare, xCloud, Redis |
+| Admin, cron, AJAX, WP-CLI, REST, or a request with a login cookie; any other request once it fires a purge | Cloudflare, xCloud, Redis |
 | Admin | Settings screens |
 | Admin, or a request with a login cookie | Admin bar |
 | WP-CLI | Commands |
 
-A typical anonymous page view needs none of the edge, admin or CLI modules, so it never pays to construct them. REST requests without a cookie (an agent using an Application Password) load the edge modules at `rest_api_init`, so their purges still reach Cloudflare or xCloud.
+A typical anonymous page view needs none of the edge, admin or CLI modules, so it never pays to construct them. REST requests without a cookie (an agent using an Application Password) load the edge modules at `rest_api_init`, and any other request loads them the moment it fires a purge (a visitor's auto-approved comment, a checkout that sells a product out), so every purge still reaches Cloudflare or xCloud.
 
 Activation requires PHP 8.1 and WordPress 6.6, and refuses multisite: one compiled config and one cache directory would be shared by the whole network, so one site's settings would decide another site's cache behavior.
 
@@ -39,7 +39,9 @@ $configFile = realpath( $cacheRoot . '/config.json' );
 // decrypt config → get plugin_dir → require six runtime classes → serve
 ```
 
-It loads exactly six files (`ConfigFile`, `Decision`, `RequestContext`, `Eligibility`, `CacheKey`, `DropinRuntime`) and calls `DropinRuntime::serve()`. If the config is missing, cannot be decrypted, or names a plugin directory that no longer exists, it returns and the request falls through to WordPress. A missing or broken drop-in means no cache, never a broken site.
+It loads exactly six files (`ConfigFile`, `Decision`, `RequestContext`, `Eligibility`, `CacheKey`, `DropinRuntime`) and calls `DropinRuntime::serve()`. If the config is missing, cannot be decrypted, or names a plugin directory that no longer exists, it returns and the request falls through to WordPress. So does every request while `GTPERF_SAFE_MODE` is defined, and every request in optimize-only mode, where the compiled config marks the cache disabled. A missing or broken drop-in means no cache, never a broken site.
+
+On a hit it replays the allowlisted security and indexing headers stored with the page (see [Page Cache](Page-Cache#response-headers)), re-validating each line, because the code that set them in PHP never runs on a hit.
 
 Because the plugin location is part of the config and not the drop-in, a renamed or relocated plugin directory keeps working. The republish check on every boot compares the plugin version, the plugin directory and the drop-in source's modification time, so a migration, a restored backup, or an update refreshes the drop-in and its config with no manual step.
 
@@ -81,7 +83,7 @@ If those two ever disagree, one of two things happens:
 - Keys diverge: every page misses forever, and the cache appears to be "not working" with no error anywhere.
 - Bypass decisions diverge: **the drop-in serves a cached page to a request WordPress would have bypassed.** That is the serious one.
 
-WordPress adds slashes to superglobals in `wp_magic_quotes()`, which runs *after* `advanced-cache.php`. So the WordPress-side builder unslashes and the drop-in does not. The drop-in also reads only the two request headers that can change a decision (`Authorization` and `X-GT-Preload`), which keeps other untrusted header values out of the hit path. A [parity test](https://github.com/wpgaurav/gt-performance/blob/main/tests/Unit/DropinParityTest.php) asserts both paths produce identical keys and identical bypass decisions across quoted URLs, control characters, null bytes and header-injection attempts.
+WordPress adds slashes to superglobals in `wp_magic_quotes()`, which runs *after* `advanced-cache.php`. So the WordPress-side builder unslashes and the drop-in does not. The drop-in also reads only the two request headers that can change a decision (`Authorization` and `X-GT-Preload`), which keeps other untrusted header values out of the hit path. `X-GT-Preload` counts only with a valid token: an HMAC over an expiry at most ten minutes ahead, keyed from `AUTH_KEY` with its own label, which the drop-in checks without a database. Query parameters sent as arrays are recorded by name on both sides and bypass the cache, so `?preview[]=1` is never judged or keyed as the page without a query. A [parity test](https://github.com/wpgaurav/gt-performance/blob/main/tests/Unit/DropinParityTest.php) asserts both paths produce identical keys and identical bypass decisions across quoted URLs, control characters, null bytes and header-injection attempts.
 
 ## Output buffering
 
@@ -98,7 +100,7 @@ Cached pages, metadata, generated CSS and fonts, both drop-ins, both config file
 All settings live in one option, `gt_performance_settings`. Unknown keys are dropped on every save, so removed controls do not linger. Every save:
 
 - takes an exclusive settings lock, so two administrators (or an admin screen and WP-CLI) cannot overwrite each other with a stale read
-- increases `generation`, which is part of every cache key
+- increases `generation`, which is part of every cache key, when a setting that reaches cached pages changed (settings listed in `Settings::OUTPUT_NEUTRAL`, such as credentials, warming and background work, do not count)
 - recompiles the runtime config, and keeps the previous settings if that fails
 - records the replaced values as a revision in settings history (the last 20, up to 90 days, credentials never included)
 
@@ -149,7 +151,7 @@ src/
 ├── Cache/          drop-in runtime, eligibility, keys, capture, purge, dependencies, warming, cleanup
 ├── CDN/            origin-pull URL rewriting
 ├── CLI/            WP-CLI commands
-├── Cloudflare/     API client, rule compiler, token provisioning, diagnostics
+├── Cloudflare/     API client, rule compiler, token provisioning, diagnostics, disconnect
 ├── Commerce/       FluentCart / EDD / WooCommerce adapters
 ├── Compatibility/  plugin detection, optimization ownership, Core Forms
 ├── Configuration/  settings history, diff, export and import, settings lock
@@ -162,6 +164,7 @@ src/
 ├── Optimization/   CSS, JavaScript, media, hero rules, fonts, embeds, speculative loading
 ├── Queue/          job store, leases, runner
 ├── Redis/          object-cache drop-in and configuration
+├── Setup/          first-run checks, host-cache probe, mode recommendation, verification
 └── XCloud/         host integration and edge ownership
 ```
 

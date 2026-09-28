@@ -11,13 +11,13 @@ Settings live on **Optimization > Unused CSS**. Build results, statistics and re
 Unused CSS only does anything when all of these hold:
 
 - **Remove unused CSS** is on (`css.enabled`), or `GTPERF_UNUSED_CSS` is defined as `true` in `wp-config.php` to force it on for a staging site. See [Constants Reference](Constants-Reference).
-- The GT Performance page-cache drop-in is installed, `WP_CACHE` is `true`, and the origin page cache is enabled. Without them **CSS Status** shows **Needs cache setup**. See [Page Cache](Page-Cache).
+- The origin page cache is enabled. In **Store pages** mode the GT Performance page-cache drop-in must also be installed and `WP_CACHE` must be `true`; without them **CSS Status** shows **Needs cache setup**. In **Optimize only** mode builds do not need the drop-in, though the CSS Status summary still shows **Needs cache setup** while it is absent. See [Page Cache](Page-Cache#cache-modes).
 - **Staged rollout** is above 0%.
 - Safe Mode is off. See [Troubleshooting](Troubleshooting).
 - When Perfmatters is active, the **Perfmatters ownership** setting on [Integrations](Integrations) does not hand front-end optimization to Perfmatters.
 - Your server can request its own pages (loopback) and WP-Cron runs the background queue.
 
-Reduced CSS is applied only to responses the page cache can store. Logged-in users, bypassed paths, commerce pages and any request the page cache refuses get the original stylesheets. Check your pages in a private window.
+Reduced CSS is applied only to responses the page cache can store (or, in optimize-only mode, would store). Logged-in users, bypassed paths, commerce pages and any request the page cache refuses get the original stylesheets. So does any post with **Use original CSS** ticked in its editor's GT Performance box: that page keeps its full stylesheets and no build is queued for it. Check your pages in a private window.
 
 ## How a page gets its CSS
 
@@ -31,9 +31,9 @@ Pruning is CPU-bound, so it never runs inside a visitor's request.
 
 A build that takes longer than 20 seconds is abandoned and reported as **Skipped**. The page keeps its original CSS. A failed build request is retried by the queue.
 
-Builds are keyed to the URL, the delivery mode, the settings generation and the page markup. Script contents, HTML comments, `nonce` attributes and hidden form values are ignored in that key because they change on every render without changing which selectors match. A page whose markup changes (a stylesheet URL with a new `ver`, new content) gets a fresh build on its next uncached visit.
+Builds are keyed to the plugin version, the URL, the delivery mode, the settings generation and the page markup. Script contents, HTML comments, `nonce` attributes and hidden form values are ignored in that key because they change on every render without changing which selectors match. A page whose markup changes (a stylesheet URL with a new `ver`, new content) gets a fresh build on its next uncached visit. Because the plugin version is part of the key, builds made by an earlier release are not reused after an update; updating from 1.1.x to 1.2.0 rebuilds every page's CSS.
 
-Saving any GT Performance setting marks every CSS result **Out of date** and clears the page cache. Pages serve their original CSS until each one is rebuilt, either on its next visit or through **Force regenerate all CSS**.
+A settings save that changes a setting reaching cached pages (every unused CSS setting does) marks every CSS result **Out of date** and clears the page cache. Saving only output-neutral settings, such as credentials or the database schedule, leaves both alone; see [Page Cache](Page-Cache#the-cache-key). Pages serve their original CSS until each one is rebuilt, either on its next visit or through **Force regenerate all CSS**.
 
 ## Which stylesheets are collected
 
@@ -48,7 +48,9 @@ Files under `wp-content` are read from disk. Anything else is fetched and must a
 
 A `<link media="print">` whose `onload` switches it to `all` (the common async-CSS pattern) is treated as `all`, not as print-only CSS.
 
-A stylesheet the bundled parser cannot reproduce faithfully, such as one using native CSS nesting, is kept whole rather than guessed at. Leading `@layer` order statements are preserved.
+A stylesheet the bundled parser cannot reproduce faithfully, such as one using native CSS nesting, is kept whole rather than guessed at. The check renders the parsed stylesheet back and compares it with the source: when the number of blocks or the number of declarations differs, the stylesheet passes through untouched instead of being pruned, so a declaration the parser drops without an error (such as `margin:1px !ie`) never disappears from the page. Leading `@layer` order statements are preserved.
+
+Fluid font sizes are protected. The bundled parser (Sabberworm 9.4 and 9.5) silently drops a declaration with a bare parenthesised group inside a math function, such as `clamp(1rem, 1rem + ((1vw - 0.2rem) * 0.196), 1.125rem)`, which is how WordPress writes every fluid font size in a block theme. Before parsing, such values are swapped for placeholder tokens, and after rendering they are restored byte for byte; pruning reads only selectors, so it never needs them. Builds made before 1.2.0 could lose these declarations, and they are not reused after updating.
 
 Each run of consecutive collected stylesheets is replaced where its first stylesheet stood. Stylesheets left in place (excluded, off-site, or unreadable) keep their position in the cascade.
 

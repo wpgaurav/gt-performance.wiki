@@ -58,7 +58,7 @@ Withdrawals, deletions and comments always include the dependency matches (see t
 
 Dependency purges add to the related set; they never replace it. They are purged but not preloaded (there can be hundreds), and visitors or stale revalidation refill them. One change purges at most 500 dependent URLs.
 
-The records belong to the settings generation they were stored under. After a settings save only pages stored since then have records, and the related set covers the rest. Old rows are pruned by the queue runner.
+The records belong to the settings generation they were stored under. After a save that advances the generation (one that changes a setting reaching cached pages; see [Page Cache](Page-Cache#the-cache-key)), only pages stored since then have records, and the related set covers the rest. Old rows are pruned by the queue runner.
 
 ## Changes that purge regardless of the policy
 
@@ -69,8 +69,9 @@ The records belong to the settings generation they were stored under. After a se
 | A post's slug or parent changes | Its old permalink, which would otherwise keep serving a 200 ahead of WordPress's redirect |
 | A comment is posted, edited, approved, unapproved or deleted | The same set as an unpublished post. Deleting a spam or trashed comment purges nothing |
 | A menu is saved, the theme is switched, the Customizer is saved | Everything |
-| Settings are saved in the admin | Everything (the save also moves to a new cache generation) |
-| A product's price, stock or sale status changes | See [Commerce Safety](Commerce-Safety#invalidation) |
+| WordPress core, a plugin or a theme is updated | Everything. Updated code ships new asset versions and often new markup. Translation updates and installing a new plugin or theme do not purge |
+| Settings are saved in the admin and a setting that reaches cached pages changed | Everything (the save also moves to a new cache generation). Saving only output-neutral settings, such as credentials, warming, the database schedule or the AI settings, purges nothing. The list is on [Page Cache](Page-Cache#the-cache-key) |
+| A product's price, stock or sale status changes through the store's own tools | Immediately, at the origin and at the edge: the product (and its parent, for a variation), the home page, the product archive (WooCommerce's shop page) and the product's category and tag archives. Listings found through recorded dependencies follow as queued purges. See [Commerce Safety](Commerce-Safety#invalidation) |
 
 ## Previewing a purge
 
@@ -98,14 +99,14 @@ The last line reports how many pages have recorded dependencies under the curren
 
 | Where | Action | Does |
 |---|---|---|
-| **Dashboard > Operations** | **Purge GT cache** | Every stored page, then a full edge purge. Waits for Cloudflare before reporting |
+| **Dashboard > Operations** | **Purge GT cache** | Every stored page, then a full edge purge (this site's hostnames at Cloudflare). Waits for Cloudflare before reporting |
 | Admin bar > GT Performance | **Purge this URL** | The current page (and its mobile variant), then that URL at the edge |
 | Admin bar | **Purge and verify this URL** | Purge, then a verified receipt (below) |
 | Admin bar | **Warm this URL** | Requests the current page with `X-GT-Preload`, which rebuilds it when it is missing or stale |
 | Admin bar | **Purge page and edge caches** | Same as **Purge GT cache** |
 | WP-CLI | `wp gt-performance cache purge` | Everything, origin and edge |
 | WP-CLI | `wp gt-performance cache purge --page-url=<url>` | One URL, origin and edge |
-| WP-CLI | `wp gt-performance cloudflare purge [--page-url=<url>]` | Cloudflare only |
+| WP-CLI | `wp gt-performance cloudflare purge [--page-url=<url>]` | Cloudflare only: this site's hostnames, or one URL |
 
 The admin-bar menu appears for users who can `manage_options`. The per-URL items appear on front-end pages of this site only. A full purge starts a [warm run](Cache-Warming) when warming is on.
 
@@ -128,6 +129,10 @@ inspects the origin entry, purges the URL at the origin and the edge, waits for 
 
 Anything else is `warning`. An edge purge that fails produces a `failed` receipt with the error. The last 20 receipts are kept, and **Tools > Verified purge receipts** shows the 10 newest. The health report flags the latest one when it is not `verified`. See [Diagnostics](Diagnostics) and [Tools](Tools).
 
+## Query variants
+
+Pages cached separately per value of a parameter (**Cache each value separately**, see [Page Cache](Page-Cache#caching-each-value-of-a-parameter-separately)) are recorded in a per-page index. Purging the page's URL, by any route above, deletes every recorded variant at the origin and adds the variants' full URLs to the edge purge, so a sorted or filtered listing never outlives an edit to its page.
+
 ## Device variants
 
 With **Separate cache for mobile HTML** on:
@@ -138,24 +143,25 @@ With **Separate cache for mobile HTML** on:
 
 ## How purges reach the edge
 
-Purges triggered during a request are collected and sent to Cloudflare once, at shutdown, 100 cache keys per API call. Manual actions and verification flush the batch first so they can report the real result. Transport errors, rate limits and 5xx responses are retried up to three times through WP-Cron, keeping the unprocessed entries and honoring `Retry-After`. A successful full-zone purge supersedes pending URL retries. The latest result is on the Cloudflare tab. See [Cloudflare](Cloudflare).
+Purges triggered during a request are collected and sent to Cloudflare once, at shutdown, 100 cache keys per API call. Manual actions and verification flush the batch first so they can report the real result. Transport errors, rate limits and 5xx responses are retried up to three times through WP-Cron, keeping the unprocessed entries and honoring `Retry-After`.
+
+A full purge at Cloudflare purges this site's canonical hostnames (the hosts of `home_url()` and `site_url()`, plus any added with `gt_performance_canonical_hosts`), not the whole zone, so other sites and subdomains that share the zone keep their cache. Purge by hostname works on every Cloudflare plan. A successful full purge supersedes pending URL retries. Every Cloudflare sync, including the one [Setup](Setup) runs, also purges this site's hostnames after writing the rule. The latest result is on the Cloudflare tab. See [Cloudflare](Cloudflare).
 
 The xCloud integration runs at most one host-cache purge per request, whether one URL or everything changed. See [xCloud](xCloud).
 
-The edge integrations load only on admin, cron, AJAX, REST and WP-CLI requests and for signed-in users. A comment that a signed-out visitor posts and WordPress approves on the spot purges the origin copy, but not the edge copy, which then expires on its own schedule. Comments approved later from wp-admin purge both.
+The edge integrations load on admin, cron, AJAX, REST and WP-CLI requests and for signed-in users, and on any other request the moment a purge fires. So a purge from a signed-out visitor's request, such as a comment WordPress approves on the spot or a classic WooCommerce checkout that sells a product out, reaches Cloudflare and xCloud as well as the origin.
 
-Product purges from commerce plugins go through the background queue as `purge_url` jobs. Those keep running when optional queue work is paused.
+Price, stock and sale changes purge the product, the shop page and the product's categories within the request. The listings found through recorded dependencies go through the background queue as `purge_url` jobs, since a bulk stock sync can touch thousands of products. Those jobs keep running when optional queue work is paused.
 
 ## Same-site restriction
 
 Purges are kept to this site:
 
 - The related-URL set drops any URL whose host this site does not answer to.
-- The admin-bar actions, `cache explain` and `cache verify` accept only the home host.
+- `--page-url` for `wp gt-performance cache purge`, `cache explain`, `cache verify` and `cloudflare purge` must be a complete http(s) URL on one of the site's canonical hosts (the hosts of `home_url()` and `site_url()`, plus any added with the `gt_performance_canonical_hosts` filter). Anything else is refused before it is fetched or handed to the edge.
+- The admin-bar actions, **Tools > Explain this page**, `cache explain` and `cache verify` go further and accept only the home host.
 - The AI abilities reject any URL that is not a public http(s) URL on this site.
 - The queue refuses to request or purge a URL whose scheme, host or port does not match the site, even when the job row was written by an earlier release.
-
-`wp gt-performance cache purge --page-url` checks only that the URL is complete http(s), so pass one of this site's URLs.
 
 ## Related
 

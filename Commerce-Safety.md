@@ -29,7 +29,7 @@ The adapters' rules are merged into one policy, and that policy feeds every laye
 
 - **The drop-in.** They are compiled into the encrypted config `advanced-cache.php` reads, so a cart request is refused before WordPress loads.
 - **WordPress.** The same rules decide whether a rendered page is stored.
-- **Response headers.** A front-end request that matches a commerce (or custom) bypass path, cookie or query rule is sent with `Cache-Control: no-store, private, max-age=0`, `CDN-Cache-Control: no-store`, `Cloudflare-CDN-Cache-Control: no-store` and `X-GT-Commerce-Cache: BYPASS`. This runs even when the origin page cache is off, so any CDN or proxy in front of the site is told not to store the page.
+- **Response headers.** A front-end request that matches a commerce (or custom) bypass path, cookie or query rule, or that sends a query parameter as an array (`name[]=`), is sent with `Cache-Control: no-store, private, max-age=0`, `CDN-Cache-Control: no-store`, `Cloudflare-CDN-Cache-Control: no-store` and `X-GT-Commerce-Cache: BYPASS`. This runs even when the origin page cache is off or in optimize-only mode, so any CDN, proxy or host cache in front of the site is told not to store the page.
 - **Cloudflare.** The managed cache rule is compiled from the same policy, so the edge excludes the same paths, cookies and parameters as the origin. There is no second list to keep in step by hand.
 - **Speculative loading.** Cart, checkout and account paths are excluded from WordPress speculative loading (6.8+), so hovering a link never starts a session or spends a PHP worker on a page that is never cached. With plain permalinks, links carrying `add-to-cart`, `remove_item`, `edd_action`, `key` and similar action parameters are excluded too.
 
@@ -50,9 +50,12 @@ A cached product page must not keep advertising an old price or an in-stock badg
 - Easy Digital Downloads: `edd_update_product_price`
 - FluentCart: `fluent_cart/product_updated`
 
-Each one purges the product's page (and its parent's, for a variation), plus every shop page, grid and landing page that recorded the product or a listing it belongs to. Stock can add a product to or remove it from a filtered listing, so these count as membership changes. See [Purging](Purging#dependency-aware-purging).
+These hooks fire after the store has written the new price or stock, which is what makes their purge the one that counts: the post save purges earlier, before the price is written, so a visit in between can cache the old price again. Each one purges, straight away, at the origin and then at the edge (batched once per request):
 
-Product purges run as background `purge_url` jobs at the highest queue priority, and they keep running when optional queue work is paused.
+- the product's page, and its parent's for a variation;
+- the adapter's related store pages: the home page, the product archive (WooCommerce's shop page) and the product's category and tag archives.
+
+Every other shop page, grid and landing page that recorded the product or a listing it belongs to is purged too. Stock can add a product to or remove it from a filtered listing, so these count as membership changes. Those dependency purges run as background `purge_url` jobs at the highest queue priority, because a bulk stock sync can touch thousands of products, and they keep running when optional queue work is paused. See [Purging](Purging#dependency-aware-purging).
 
 ## Policy changes
 

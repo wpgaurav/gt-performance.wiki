@@ -2,6 +2,8 @@
 
 After a full purge every page is cold, and the first visitor to each one pays for the render. A warm run rebuilds pages in the background from your sitemaps, most recently changed first, and records for every URL whether the origin actually stored a page.
 
+Warming exists to fill GT Performance's own page store, so it does not run in [optimize-only mode](Page-Cache#cache-modes), where the host's cache stores pages instead. No warm run is queued after a full purge, the stale-page refresh is skipped, and **Start warm run** and `wp gt-performance cache warm` refuse with a message that nothing was queued.
+
 ## Starting a run
 
 A run starts:
@@ -78,9 +80,10 @@ A 200 response is not proof of a warm cache. Each preload is classified from the
 | `edge_observed` | `cf_hit`, `cf_stale`, `cf_updating`, `cf_revalidated` | Cloudflare answered from its cache and no fresh origin entry exists |
 | `requested` | `no_artifact`, or `gt_<status>` | HTTP 200, but nothing was stored. The detail carries the `X-GT-Cache` value when there was one |
 | `skipped` | a bypass reason, or `invalid_url` | The URL is not cacheable, so it was never requested |
-| `failed` | `http_<code>`, `request_error`, `no_result` | Anything other than 200, a transport error, or no report |
+| `skipped` | `redirect_<code>` (for example `redirect_301`), `http_<code>` for a 4xx (for example `http_404`) | The page answered with a redirect or a client error. That is the page's answer, not a hiccup, so it is not retried |
+| `failed` | `http_<code>` for a 5xx or any other non-200 status, `request_error`, `no_result` | A server error, a transport error, or no report |
 
-Preload requests carry `X-GT-Preload: 1`, do not follow redirects, time out after 15 seconds, and identify themselves as `GT-Performance-Preloader/<version>`. A failed preload job is retried with backoff, up to three attempts in total.
+Preload requests carry a signed `X-GT-Preload` token (an HMAC derived from `AUTH_KEY`, valid for ten minutes), do not follow redirects, time out after 15 seconds, and identify themselves as `GT-Performance-Preloader/<version>`. The token is what lets a preload rebuild a stale page; the drop-in ignores the header without a valid one. A failed preload job (a server error or a transport failure) is retried with backoff, up to three attempts in total. A redirect or a 4xx is recorded as skipped at once: a sitemap that still lists a moved post gets the same 301 on every retry.
 
 ## Run states and warnings
 

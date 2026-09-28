@@ -17,9 +17,9 @@ apply_filters( 'gt_performance_html', string $html, \GTPerformance\Cache\Request
 
 The full response body of a cacheable page, after it passes response validation and before it is stored. Every built-in optimizer hooks here: the optimization pipeline at priority 10, CDN URL rewriting at 60. Return a non-empty string; anything else is discarded and the original body is stored.
 
-It also runs, without storing anything, for an administrator's CSS preview and for the unused-CSS generator's own background request.
+It also runs, without storing anything, for an administrator's CSS preview, for the unused-CSS generator's own background request, and in [optimize-only mode](Page-Cache#cache-modes) for every response that passes validation, on its way to the host's cache. It does not run for a post with **Don't cache this page** ticked.
 
-`$request` is read-only. It carries `method`, `scheme`, `host`, `path`, `query`, `cookies`, `headers` and `userAgent`, with control characters stripped and lengths bounded.
+`$request` is read-only. It carries `method`, `scheme`, `host`, `path`, `query`, `cookies`, `headers`, `userAgent` and `arrayQuery` (the names of parameters sent as arrays, which the request is bypassed for), with control characters stripped and lengths bounded.
 
 ### `gt_performance_optimize_stage`
 
@@ -53,7 +53,7 @@ The body after all six stages, still inside the priority-10 callback of `gt_perf
 apply_filters( 'gt_performance_cache_policy', array $policy ): array
 ```
 
-The cache section of the settings (`bypass_paths`, `bypass_cookies`, `bypass_query_params`, `ignored_query_params`, the lifetimes and the rest). Some callers add `generation` and `hosts` before filtering. WordPress-side code reads it wherever it decides eligibility: capturing a page, `cache explain`, preloading, warm runs, CSS generation, speculative-loading exclusions, and compiling the managed Cloudflare rule on sync.
+The cache section of the settings (`mode`, `bypass_paths`, `bypass_cookies`, `bypass_query_params`, `vary_query_params`, `ignored_query_params`, the lifetimes and the rest). Some callers add `generation` and `hosts` before filtering. WordPress-side code reads it wherever it decides eligibility: capturing a page, `cache explain`, preloading, warm runs, CSS generation, speculative-loading exclusions, and compiling the managed Cloudflare rule on sync.
 
 It is **not** what the drop-in reads. `advanced-cache.php` reads the compiled runtime configuration, which goes through `gt_performance_compiled_config`. A bypass rule that must hold at the origin, in the drop-in and at the edge needs both filters, which is how the built-in commerce and Jetpack protections do it:
 
@@ -77,7 +77,7 @@ Then save the settings once so the runtime file is rewritten, and run **Connect/
 apply_filters( 'gt_performance_compiled_config', array $config, array $settings ): array
 ```
 
-The runtime configuration the drop-in reads on every request. `$config` has `generation`, `cache` (the cache settings plus `hosts`), `debug` and `plugin_dir`. `$settings` is the full sanitized settings array.
+The runtime configuration the drop-in reads on every request. `$config` has `generation`, `cache` (the cache settings plus `hosts`), `debug` and `plugin_dir`. `$settings` is the full sanitized settings array. In optimize-only mode `cache.enabled` is compiled as `false`, so an installed drop-in never serves.
 
 It runs only when the configuration is compiled: when settings are saved, when the page-cache or Redis drop-in is installed or republished after a plugin update, on activation, when any plugin is activated or deactivated, and when the set of active commerce protections changes. The result is written to `wp-content/cache/gt-performance/config.json` as authenticated encrypted JSON.
 
@@ -87,7 +87,7 @@ It runs only when the configuration is compiled: when settings are saved, when t
 apply_filters( 'gt_performance_canonical_hosts', array $hosts ): array
 ```
 
-Hostnames this install answers to. Defaults to the hosts of `home_url()` and `site_url()`. Add a staging alias or a second mapped domain here. A request for any other host is not cached, and the list is also used to accept sitemap sources and same-site URLs in the queue. Values are lowercased; do not include a port. Because the list is compiled into the runtime file, save the settings after changing it.
+Hostnames this install answers to. Defaults to the hosts of `home_url()` and `site_url()`. Add a staging alias or a second mapped domain here. A request for any other host is not cached, and the list is also used to accept sitemap sources and same-site URLs in the queue, to check `--page-url` in WP-CLI, and as the hostnames a full Cloudflare purge clears. Values are lowercased; do not include a port. Because the list is compiled into the runtime file, save the settings after changing it.
 
 ### `gt_performance_cache_stored`
 
@@ -105,7 +105,7 @@ After a page is written to the origin cache. The plugin records the page's conte
 do_action( 'gt_performance_purged_urls', array $urls, string $scope )
 ```
 
-After origin entries for these URLs were deleted. `$scope` is `origin`. The Cloudflare integration collects the URLs and sends one purge at shutdown; the xCloud integration purges its host cache once per request.
+After origin entries for these URLs were deleted. `$scope` is `origin`. `$urls` includes the full URLs of any recorded query variants of the purged pages. The Cloudflare integration collects the URLs and sends one purge at shutdown; the xCloud integration purges its host cache once per request. The first time either purge action fires in a request, the plugin loads the Cloudflare, xCloud and Redis modules if the request had not loaded them, so the edge hears about purges from anonymous requests too.
 
 ### `gt_performance_purged_all`
 
@@ -113,7 +113,7 @@ After origin entries for these URLs were deleted. `$scope` is `origin`. The Clou
 do_action( 'gt_performance_purged_all', string $scope )
 ```
 
-After the whole origin cache was deleted. `$scope` is `origin`. Cloudflare purges the zone, xCloud purges its host cache, and the queue schedules a warm run when warming is on.
+After the whole origin cache was deleted. `$scope` is `origin`. Cloudflare purges this site's canonical hostnames (not the whole zone), xCloud purges its host cache, and the queue schedules a warm run when warming is on and the site is in store mode.
 
 ### `gt_performance_flush_edge_purges`
 
@@ -133,7 +133,7 @@ See [Purging](Purging).
 do_action( 'gt_performance_enqueue_purge', array $urls )
 ```
 
-Queues one `purge_url` job per URL. Purge jobs keep running while optional queue work is paused. The commerce integrations use it after product saves and price or stock changes.
+Queues one `purge_url` job per URL. Purge jobs keep running while optional queue work is paused. The commerce integrations use it for the listings a price or stock change reaches through recorded dependencies; the product itself and its store pages are purged within the request.
 
 ### `gt_performance_enqueue_preload`
 
@@ -286,7 +286,7 @@ These let a separate package add its own tab to **GT Performance** without chang
 do_action( 'gt_performance_loaded', \GTPerformance\Core\Plugin $plugin )
 ```
 
-Fires on `plugins_loaded` priority 1, after the modules for this request have registered their hooks. Which modules exist depends on the request: the Cloudflare, xCloud and Redis modules load for admin, AJAX, cron, WP-CLI, REST and signed-in requests, not for anonymous page views.
+Fires on `plugins_loaded` priority 1, after the modules for this request have registered their hooks. Which modules exist depends on the request: the Cloudflare, xCloud and Redis modules load for admin, AJAX, cron, WP-CLI, REST and signed-in requests, not for anonymous page views. They are loaded later in any request that fires a purge.
 
 ## Scheduled events
 

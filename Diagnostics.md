@@ -25,9 +25,10 @@ curl -sSI https://example.com/some-page/ | grep -i '^x-gt-'
 | `MISS` | Nothing usable was stored; WordPress rendered the page | No |
 | `EXPIRED` | The stored page is past its stale window; WordPress rendered the page | No |
 | `REVALIDATE` | A preload request skipped a stale copy on purpose so the page is rebuilt | No |
-| `SAFE-MODE` | `GTPERF_SAFE_MODE` is on; nothing is stored or transformed (see [Troubleshooting](Troubleshooting#turn-everything-off-without-changing-settings)) | No |
+| `SAFE-MODE` | `GTPERF_SAFE_MODE` is on; nothing is served from the cache, stored or transformed (see [Troubleshooting](Troubleshooting#turn-everything-off-without-changing-settings)) | No |
 | `BYPASS` | The request is not eligible; `X-GT-Cache-Reason` names the rule | Yes |
 | `DYNAMIC` | The request was eligible, but the rendered response failed validation and was not stored; `X-GT-Cache-Reason` names why | Yes |
+| `OPTIMIZE-ONLY` | [Optimize-only mode](Page-Cache#cache-modes): the page was optimized for the host's cache and not stored here; `X-GT-Cache-Reason` is `optimize-only` | Yes |
 
 With **Diagnostic logging** off, a bypassed request carries no `X-GT-Cache` header at all, and a response that fails validation keeps the `MISS` it was given before rendering (its `Cache-Control: no-store, private, max-age=0` is the tell). Bypass rules are not advertised to the public unless you turn logging on.
 
@@ -35,11 +36,13 @@ Other headers worth knowing:
 
 | Header | When |
 |---|---|
-| `X-GT-Cache-Reason` | With `BYPASS` or `DYNAMIC`, only while Diagnostic logging is on. The value is an [eligibility reason](Page-Cache) or a validation reason (`status:404`, `not_html`, `set_cookie`, `private_cache_control`, `content_type`, `donotcachepage`) with every character other than letters, digits, `_` and `-` removed, so `cookie:wordpress_logged_in_` arrives as `cookiewordpress_logged_in_` and `status:404` as `status404`. `cache explain` shows the reason unaltered |
+| `X-GT-Cache-Reason` | With `BYPASS`, `DYNAMIC` or `OPTIMIZE-ONLY`, only while Diagnostic logging is on. The value is an [eligibility reason](Page-Cache#whether-a-request-is-eligible) or a validation reason (`status:404`, `not_html`, `set_cookie`, `private_cache_control`, `content_type`, `donotcachepage`, `page-option`). The drop-in and WordPress sanitize it with the same rule, keeping letters, digits and `_ : / . * -` and cutting it at 200 characters, so `cookie:wordpress_logged_in_` and `path:/cart/` arrive as written |
 | `X-GT-Cache-Key` | On a hit served by the drop-in, only while Diagnostic logging is on. The first 12 characters of the cache key hash, the same value as `cache_hash_short` in Explain This Page |
-| `X-GT-Commerce-Cache: BYPASS` | Always, on responses a commerce or cache exception keeps dynamic (a bypass path, cookie or query parameter). See [Commerce Safety](Commerce-Safety) |
+| `X-GT-Commerce-Cache: BYPASS` | Always, on responses a commerce or cache exception keeps dynamic (a bypass path, cookie or query parameter, or a query parameter sent as an array). See [Commerce Safety](Commerce-Safety) |
 
-No `X-GT-Cache` header on a public page with logging on usually means the page cache is not active: the drop-in is missing or not owned, or `WP_CACHE` is off. Capture does not run until both are in place. See [Page Cache](Page-Cache).
+No `X-GT-Cache` header on a public page with logging on usually means the page cache is not active: the drop-in is missing or not owned, or `WP_CACHE` is off. In store mode, capture does not run until both are in place. See [Page Cache](Page-Cache).
+
+A cache hit also carries the security and indexing headers the page was rendered with (`Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options`, `X-Robots-Tag` and the rest of the allowlist on [Page Cache](Page-Cache#response-headers)). A page stored before 1.1.1 lacks them until it is rebuilt.
 
 Behind Cloudflare or another CDN you may be reading an edge copy rather than your origin. Add a throwaway query parameter to force a real origin render. An unknown parameter bypasses the cache on purpose, so the response shows what WordPress renders now, not what is stored.
 
@@ -67,7 +70,9 @@ The same report is available as:
 - the `gt-performance/explain-url` ability, which can also inspect the mobile variant. See [AI and MCP](AI-and-MCP).
 - the adviser task **Explain how this page is cached and optimized**, which sends a redacted version of it to your AI provider. See [AI and MCP](AI-and-MCP#ai-adviser).
 
-The admin bar's **Explain this page** item opens the Tools tab. The per-URL report itself comes from the command, the ability or the adviser.
+In wp-admin, **Tools > Explain this page** shows the same report for a URL you enter: the decision and reason, the origin copy's state, when it was stored and how long it stays fresh, its size, the short cache key, and (with Cloudflare connected) whether Cloudflare agrees with the origin. It also links to the page in per-request safe mode (**Open this page with every optimization off**), which only an administrator can open. Nothing is fetched or purged. The admin bar's **Explain this page** item opens this panel with the current page's URL filled in.
+
+A post with **Don't cache this page** ticked is reported as not cacheable with the reason `page-option`.
 
 Source: [`CacheInspector`](https://github.com/wpgaurav/gt-performance/blob/main/src/Diagnostics/CacheInspector.php).
 
@@ -108,18 +113,18 @@ Sources: [`PurgeVerifier`](https://github.com/wpgaurav/gt-performance/blob/main/
 
 ## Diagnostic logging
 
-**Optimization > Diagnostics > Diagnostic logging** (the `debug` setting). Turn it on while investigating and off afterwards. While it is on:
+**Optimization > Diagnostics > Diagnostic logging** (the `debug` setting). It keeps the last 100 redacted plugin events in the database and adds cache-decision headers and a script-decision comment to public pages. Turn it on while investigating and off afterwards. While it is on:
 
 - plugin events are recorded (see below);
-- `BYPASS` and `DYNAMIC` responses carry `X-GT-Cache` and `X-GT-Cache-Reason`;
+- `BYPASS`, `DYNAMIC` and `OPTIMIZE-ONLY` responses carry `X-GT-Cache` and `X-GT-Cache-Reason`;
 - cache hits carry `X-GT-Cache-Key`;
 - when JavaScript minify, defer or delay is on, each optimized page ends with an HTML comment headed `GT Performance JavaScript decisions` that lists every printed script handle, what was done to it (`defer`, `delay` or `keep`) and why, for example `jquery: keep - not deferred: jquery has inline code that runs right after it`, plus a count of scripts WordPress did not register. View the page source to read it. See [JavaScript Optimization](JavaScript-Optimization).
 
-Like any settings save, turning it on or off publishes the runtime config and clears the page cache, so each page's next response reflects the change.
+Turning it on or off publishes the runtime config and, because the setting changes what pages carry, clears the page cache, so each page's next response reflects the change.
 
 ## Private diagnostics in the database
 
-Log entries are stored in WordPress, in the non-autoloaded option `gt_performance_diagnostic_log`. No log file is written anywhere, including inside the cache directory. (The checkbox description still mentions a log directory; nothing is written there.)
+Log entries are stored in WordPress, in the non-autoloaded option `gt_performance_diagnostic_log`. No log file is written anywhere, including inside the cache directory.
 
 - Only the newest 100 entries are kept.
 - Each entry is `time` (UTC, ISO 8601), `level`, `message` and up to 20 `context` values.
@@ -147,7 +152,7 @@ Source: [`Logger`](https://github.com/wpgaurav/gt-performance/blob/main/src/Core
 
 ## Health report and Site Health
 
-The health report is the site-wide view: queue backlog and age, the queue runner's last run, WP-Cron, cache storage, drop-ins, edge ownership, runtime config publication, purge verification, unused CSS failures and cache warming. It reads saved state and cheap local checks only; it requests no pages and contacts no edge provider. It lives on **Tools > Health**, in `wp gt-performance health`, and as a redacted support download. See [Tools](Tools#health-report).
+The health report is the site-wide view: queue backlog and age, the queue runner's last run, WP-Cron, cache storage, drop-ins and the cache mode, edge ownership, runtime config publication, purge verification, unused CSS failures, active language and currency plugins, and cache warming. Its check names and messages are translatable. It reads saved state and cheap local checks only; it requests no pages and contacts no edge provider. It lives on **Tools > Health**, in `wp gt-performance health`, and as a redacted support download. See [Tools](Tools#health-report).
 
 The same checks run as a WordPress Site Health test, **GT Performance health**, under **Tools > Site Health** with a "Performance" badge:
 
@@ -158,6 +163,8 @@ The same checks run as a WordPress Site Health test, **GT Performance health**, 
 | fail | Critical | GT Performance cannot cache or publish correctly |
 
 Checks needing attention are listed in the test's description, with a link to the GT Performance Tools tab.
+
+`wp gt-performance health` and `wp gt-performance doctor` exit with status 1 when any check fails, so monitoring and CI can act on them. Warnings, such as an integration you do not use or an active language plugin, exit 0.
 
 Sources: [`HealthReport`](https://github.com/wpgaurav/gt-performance/blob/main/src/Diagnostics/HealthReport.php), [`SiteHealth`](https://github.com/wpgaurav/gt-performance/blob/main/src/Diagnostics/SiteHealth.php).
 
@@ -181,6 +188,8 @@ A live environment check, printed as a table:
 | xCloud | No conflict between xCloud and direct Cloudflare edge ownership |
 | WP-Cron | See below |
 
+The command exits with status 1 when any row is `fail`, and 0 when the worst is a warning.
+
 ## Cron health
 
 The background queue runs on WP-Cron every minute. When request spawning is enabled (the default), the WP-Cron check passes. With `DISABLE_WP_CRON` set, it warns when any scheduled event is more than 15 minutes overdue, and `doctor` prints a runner line for your server's crontab:
@@ -189,7 +198,7 @@ The background queue runs on WP-Cron every minute. When request spawning is enab
 */5 * * * * flock -n /tmp/gt-performance-wp-cron.lock '/usr/bin/php' '/path/to/wp/wp-cron.php' >/dev/null 2>&1
 ```
 
-(the PHP binary and path are filled in for your server). Running `wp-cron.php` covers every GT Performance event: the queue, garbage collection, Cloudflare purge retries and scheduled database cleanup. To drain only the queue by hand:
+(the PHP binary and path are filled in for your server). The health report and its support export say the same without the command, because the runner line carries an absolute server path; they point you to `doctor` for it. Running `wp-cron.php` covers every GT Performance event: the queue, garbage collection, Cloudflare purge retries and scheduled database cleanup. To drain only the queue by hand:
 
 ```bash
 wp gt-performance queue run --limit=100

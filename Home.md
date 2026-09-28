@@ -11,6 +11,7 @@ GT Performance is free, GPL-2.0-or-later, and listed on [WordPress.org](https://
 | If you want to | Read |
 |---|---|
 | Get it running | [Installation](Installation) |
+| Walk a fresh install to a verified cached page | [Setup](Setup) |
 | Understand what gets cached and what doesn't | [Page Cache](Page-Cache) |
 | Keep the cache full after a purge | [Cache Warming](Cache-Warming) |
 | Know which pages a content change clears | [Purging](Purging) |
@@ -23,7 +24,7 @@ GT Performance is free, GPL-2.0-or-later, and listed on [WordPress.org](https://
 
 ## What it actually does
 
-**Origin page cache.** A drop-in serves cached HTML before WordPress loads. Entries carry a fresh window, a stale window, and a stale-if-error window. See [Page Cache](Page-Cache).
+**Origin page cache.** A drop-in serves cached HTML before WordPress loads. Entries carry a fresh window, a stale window, and a stale-if-error window. On a host that already caches pages, optimize-only mode stores nothing and hands optimized pages to the host's cache instead. See [Page Cache](Page-Cache) and [Setup](Setup).
 
 **Warming and purging.** Sitemap-driven warming runs in resumable background batches, recent pages first, inside a cache size budget. A content change purges the pages that actually showed it: listings, query loops, reusable blocks, menus, and shop listings. See [Cache Warming](Cache-Warming) and [Purging](Purging).
 

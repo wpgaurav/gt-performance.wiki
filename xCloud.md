@@ -54,6 +54,8 @@ The **xCloud cache status** panel shows:
 
 When xCloud returns a dashboard link for the site, **Open this site in xCloud** appears next to the refresh button. If xCloud's Redis or Object Cache Pro already owns `object-cache.php`, the **Object Cache** tab shows the drop-in as owned by another plugin and GT Performance leaves it alone. See [Redis Object Cache](Redis-Object-Cache).
 
+When the last refresh reported xCloud's host page cache on, [Setup](Setup) counts it as a host page cache and recommends [optimize-only mode](Page-Cache#cache-modes), where xCloud stores the pages and GT Performance optimizes them. Host purges (below) run in either mode.
+
 ## Edge ownership
 
 xCloud **owns the edge** when the integration is on and xCloud reports either the Cloudflare Enterprise add-on or its free edge cache. While it does, GT Performance:

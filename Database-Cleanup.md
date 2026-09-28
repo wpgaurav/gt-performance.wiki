@@ -6,7 +6,7 @@ Removes rows WordPress accumulates and never removes on its own. Everything live
 
 | Task | Label | Deletes |
 |---|---|---|
-| `revisions` | **Post revisions** | Revision posts. A scheduled run keeps the newest revisions of each post (see [retention](#scheduled-cleanup)); a manual run deletes every revision. |
+| `revisions` | **Post revisions** | Revision posts. A scheduled run and `wp gt-performance database run` keep the newest revisions of each post (see [retention](#scheduled-cleanup)); a manual run from the admin, and `database run --all-revisions`, delete every revision. |
 | `auto_drafts` | **Auto-drafts** | Posts with the `auto-draft` status |
 | `spam_comments` | **Spam comments** | Comments marked spam, permanently |
 | `trashed_posts` | **Trashed posts** | Posts, pages and other post types in the Trash, permanently |
@@ -58,17 +58,18 @@ The **Scheduled database optimization** panel:
 ## WP-CLI
 
 ```bash
-wp gt-performance database          # preview: counts for every task, deletes nothing
-wp gt-performance database run      # run the saved scheduled tasks now
+wp gt-performance database                        # preview: counts for every task, deletes nothing
+wp gt-performance database run                    # run the saved scheduled tasks now
+wp gt-performance database run --all-revisions    # same, but delete every revision
 ```
 
 The preview counts every revision and every transient, not only what a scheduled run would remove. Look at the counts before enabling anything on a site whose editorial history you care about.
 
-`run` works through the saved **Scheduled tasks** to completion in the current process, in batches of 1,000. It does not use the background queue, and it does **not** apply **Scheduled revisions to retain**: if **Post revisions** is among the saved tasks, every revision is deleted. See [WP-CLI](WP-CLI).
+`run` works through the saved **Scheduled tasks** to completion in the current process, in batches of 1,000. It does not use the background queue. If **Post revisions** is among the saved tasks, it keeps the newest **Scheduled revisions to retain** of each post, as a scheduled run does, so a server cron calling it behaves like the built-in schedule. Add `--all-revisions` to delete every revision, as the admin's **Run selected optimization** does. See [WP-CLI](WP-CLI).
 
 ## Keeping revisions down
 
-GT Performance does not cap how many revisions WordPress keeps. Set WordPress's `WP_POST_REVISIONS` constant in `wp-config.php` for that. **Autosave interval** on **Optimization > Editor, comments, and APIs** reduces autosave churn; see [Media, Fonts and Embeds](Media-Fonts-and-Embeds).
+GT Performance does not cap how many revisions WordPress keeps. Set WordPress's `WP_POST_REVISIONS` constant in `wp-config.php` for that. A longer **Autosave interval** on **Optimization > Editor, comments, and APIs** reduces autosave churn; see [Media, Fonts and Embeds](Media-Fonts-and-Embeds).
 
 ## Related
 

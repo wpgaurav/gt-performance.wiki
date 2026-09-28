@@ -6,8 +6,8 @@ GT Performance works entirely on your server by default and sends no data anywhe
 
 Contacted only when you connect your own Cloudflare account to manage its cache rule and purge its cache.
 
-**Sends:** the API token, or the Global API Key and account email, you saved; your zone identifier or domain; the compiled cache-rule expression; and the exact URLs being purged.
-**When:** connecting, synchronizing, previewing the rule plan, running the connection check, creating a scoped token from a saved Global API Key, and purging, including automatically when a content change requires an edge purge and on scheduled retries of a failed purge.
+**Sends:** the API token, or the Global API Key and account email, you saved; your zone identifier or domain; the compiled cache-rule expression; this site's hostname when the connection check looks up its DNS records; and the exact URLs or this site's hostnames being purged.
+**When:** connecting, synchronizing (from the Cloudflare tab, the Dashboard or [Setup](Setup)), previewing the rule plan, running the connection check, creating a scoped token from a saved Global API Key, disconnecting, deactivating the plugin while Cloudflare is connected (to delete this site's rule and purge its hostnames), and purging, including automatically when a content change requires an edge purge and on scheduled retries of a failed purge.
 **Provider:** Cloudflare, Inc. ([Terms](https://www.cloudflare.com/terms/) · [Privacy](https://www.cloudflare.com/privacypolicy/))
 
 The **Create token at Cloudflare** and help links open Cloudflare pages in your own browser; your server sends nothing for them. See [Cloudflare](Cloudflare).
@@ -47,7 +47,7 @@ Nothing is sent to an AI provider automatically, from visitors, or from schedule
 
 ## Requests to your own site
 
-GT Performance also sends requests to your own site's URLs for cache warming, preloads, CSS generation, and purge verification. They are addressed to your own domain, passing through whatever proxy or CDN already sits in front of it.
+GT Performance also sends requests to your own site's URLs for cache warming, preloads, CSS generation, purge verification, and the Setup tab's **Detect host cache** and **Verify** buttons, which fetch your home page as a visitor. The connection check on the Cloudflare tab may also fetch your home page to look for Cloudflare's `CF-Ray` header. They are addressed to your own domain, passing through whatever proxy or CDN already sits in front of it.
 
 When a [CDN](CDN) URL is configured, the unused-CSS engine may also read your own stylesheets from that CDN hostname. **Fetch important CSS classes** opens sample pages of your site in your own browser.
 

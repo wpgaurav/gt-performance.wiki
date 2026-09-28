@@ -7,7 +7,7 @@ Every setting, where it appears in the admin, its key, and its default. Defaults
 - **One option.** Everything lives in `gt_performance_settings`, which is not autoloaded. Keys the plugin does not declare are dropped on save.
 - **Compiled on save.** Each save writes two runtime files under `wp-content/cache/gt-performance/`: `config.json`, which the page-cache drop-in reads, and `redis-config.json`, which the Redis drop-in reads. Both are authenticated encrypted JSON keyed from `AUTH_KEY`, never PHP. If they cannot be written, the save is refused, the previous settings are kept, and the old runtime files are removed where possible so the drop-ins fall back to plain WordPress instead of running on a stale configuration.
 - **Secrets are encrypted.** The Cloudflare token and Global API Key, the Redis password and the xCloud token are stored encrypted. Leaving one of those fields blank keeps the saved value.
-- **Every save changes every cache key.** A save increments `generation`, which is part of each cache key, so previously stored pages stop matching. A save made in wp-admin also purges the origin cache, which purges Cloudflare and xCloud when they are connected and queues a warm run when warming is on.
+- **Cache-relevant saves change every cache key.** A save that changes a setting reaching cached pages increments `generation`, which is part of each cache key, so previously stored pages stop matching. Such a save made in wp-admin also purges the origin cache, which purges Cloudflare (this site's hostnames) and xCloud when they are connected and queues a warm run when warming is on. Saves that change only output-neutral settings (credentials, connection status, warming, background work and admin-only settings) purge nothing; the list is on [Page Cache](Page-Cache#the-cache-key).
 - **Changes are recorded.** A save that changes any non-secret setting records the values it replaced. The last 20 revisions, up to 90 days old, can be compared and restored from [Tools](Tools) or `wp gt-performance config`.
 - **Constants win.** Some values can be set in `wp-config.php` instead. See [Constants Reference](Constants-Reference).
 
@@ -19,7 +19,8 @@ The screen is the top-level **GT Performance** menu, at `wp-admin/admin.php?page
 
 | Tab | Slug | Stores settings |
 |---|---|---|
-| Dashboard | `dashboard` | No. Status cards, current configuration, recommended next step, quick operations |
+| Dashboard | `dashboard` | No. Status cards, current configuration (including the cache mode), recommended next step, quick operations |
+| Setup | `setup` | Partly. Six setup steps; **Save cache mode** saves `cache.enabled` and `cache.mode`, and the Cloudflare step saves `cloudflare.api_token` and `cloudflare.domain`. See [Setup](Setup) |
 | Page Cache | `cache` | Yes |
 | Optimization | `optimization` | Yes |
 | CSS Status | `css-status` | No. Unused CSS build results, regeneration, and Fetch important CSS classes. See [CSS Optimization](CSS-Optimization) |
@@ -30,7 +31,7 @@ The screen is the top-level **GT Performance** menu, at `wp-admin/admin.php?page
 | Database | `database` | Yes |
 | Integrations | `integrations` | Yes |
 | AI & MCP | `ai` | Yes |
-| Tools | `tools` | No. Runtime status, health report, warming, purge receipts, settings history and export/import, background queue. See [Tools](Tools) |
+| Tools | `tools` | No. Runtime status, Explain this page, health report, warming, purge receipts, settings history and export/import, background queue. See [Tools](Tools) |
 
 List fields (paths, cookies, parameters, patterns) take one entry per line. Commas also separate entries, except in **Selector safelist**, where each line is one pattern.
 
@@ -40,7 +41,8 @@ List fields (paths, cookies, parameters, patterns) take one entry per line. Comm
 
 | Label | Key | Default | Values and notes |
 |---|---|---|---|
-| Enable origin page cache | `cache.enabled` | `true` | Stores nothing until the drop-in is installed and `WP_CACHE` is on |
+| Enable origin page cache | `cache.enabled` | `true` | In store mode, stores nothing until the drop-in is installed and `WP_CACHE` is on |
+| Cache mode | `cache.mode` | `store` | `store` (Store pages: GT Performance serves them) or `optimize` (Optimize only: my host already caches pages). See [Page Cache](Page-Cache#cache-modes) |
 | Separate cache for mobile HTML | `cache.separate_mobile` | `false` | Adds a mobile variant to the cache key and sends `Vary: Accept-Encoding, User-Agent` |
 | Fresh cache lifetime | `cache.fresh_ttl` | `3600` | Seconds. Sent as `s-maxage` |
 | Stale cache retention | `cache.stale_ttl` | `86400` | Seconds past fresh. Sent as `stale-while-revalidate` |
@@ -149,11 +151,11 @@ All `false` by default.
 |---|---|---|---|
 | Heartbeat behavior | `bloat.heartbeat_mode` | `reduce` | `default`, `reduce`, `disable_dashboard` (disable outside the editor), `disabled` |
 | Heartbeat interval | `bloat.heartbeat_seconds` | `60` | `15` to `120` seconds. Applies in `reduce` mode |
-| Autosave interval | `bloat.autosave_interval` | `60` | `15` to `3600` seconds. See the note below |
+| Autosave interval | `bloat.autosave_interval` | `60` | `15` to `3600` seconds. Not applied when `AUTOSAVE_INTERVAL` is already defined, for example in `wp-config.php` |
 | REST API access | `bloat.disable_rest_api` | `default` | `default` (keep enabled), `non_admin` (administrators only), `disabled` |
 | Disable comments | `bloat.disable_comments` | `false` | |
 
-**Autosave interval** is applied by defining `AUTOSAVE_INTERVAL` on `init`, only if nothing defined it earlier. WordPress core defines that constant (60 seconds) before `init`, so the setting does not change the interval. Define `AUTOSAVE_INTERVAL` in `wp-config.php` instead.
+**Autosave interval** is applied by defining `AUTOSAVE_INTERVAL` during `plugins_loaded`, before WordPress core defines its own 60-second default, and only when the value is not 60 and nothing has defined the constant yet. A value in `wp-config.php` wins.
 
 ### Diagnostics
 
@@ -173,6 +175,7 @@ See [Diagnostics](Diagnostics).
 | Paths that must stay dynamic | `cache.bypass_paths` | `/wp-admin/`, `/wp-login.php`, `/wp-cron.php`, `/wp-json/`, `/xmlrpc.php` |
 | Cookie prefixes that bypass cache | `cache.bypass_cookies` | `comment_author_`, `wordpress_logged_in_`, `wordpress_no_cache`, `wp-postpass_` |
 | Never cache query parameters | `cache.bypass_query_params` | `add-to-cart`, `customize_changeset_uuid`, `elementor-preview`, `fluent-cart`, `preview`, `s`, `wc-ajax`, `gtperf_verify`, `gtperf_safe_mode`, `gtperf_css_preview`, `gtperf_css_build`, `gtperf_js` |
+| Cache each value separately | `cache.vary_query_params` | empty |
 | Parameters that do not change content | `cache.ignored_query_params` | `fbclid`, `gclid`, `gbraid`, `msclkid`, `utm_campaign`, `utm_content`, `utm_medium`, `utm_source`, `utm_term` |
 | Selector safelist | `css.safelist` | empty |
 | Excluded stylesheets | `css.excluded_stylesheets` | empty |
@@ -181,7 +184,7 @@ See [Diagnostics](Diagnostics).
 | Lazy-render selectors | `media.lazy_render_selectors` | empty |
 | Google Maps path exceptions | `bloat.google_maps_exclusions` | empty |
 
-Paths match whole URL segments, cookie entries match name prefixes, and parameter names match exactly. Ignored parameters are removed from the cache key, so the page is still cached. Safelist lines are partial matches unless written as a delimited regular expression; an invalid expression is not saved and the save shows which ones were rejected. Active commerce integrations add their own bypass rules on top of these lists. See [Cache Exclusions](Cache-Exclusions) and [Commerce Safety](Commerce-Safety).
+Paths match whole URL segments, cookie entries match name prefixes, and parameter names match exactly. Ignored parameters are removed from the cache key, so the page is still cached. Parameters cached separately stay in the key: each value up to 100 characters gets its own copy, up to 100 per page (see [Page Cache](Page-Cache#caching-each-value-of-a-parameter-separately)). Safelist lines are partial matches unless written as a delimited regular expression; an invalid expression is not saved and the save shows which ones were rejected. Active commerce integrations add their own bypass rules on top of these lists. See [Cache Exclusions](Cache-Exclusions) and [Commerce Safety](Commerce-Safety).
 
 ## Cloudflare
 
@@ -232,7 +235,7 @@ See [CDN](CDN).
 |---|---|---|---|
 | Schedule database cleanup | `database.enabled` | `false` | |
 | Cleanup schedule | `database.schedule` | `weekly` | `daily`, `weekly`, `monthly`. The first run is one hour after the schedule is set |
-| Scheduled revisions to retain | `database.retain_revisions` | `5` | `0` to `100` per post. Applies to scheduled runs only |
+| Scheduled revisions to retain | `database.retain_revisions` | `5` | `0` to `100` per post. Applies to scheduled runs and `wp gt-performance database run`; the admin's manual run and `--all-revisions` delete every revision |
 | Scheduled tasks | `database.tasks` | `revisions`, `auto_drafts`, `spam_comments`, `trashed_posts`, `trashed_comments`, `expired_transients`, `optimize_tables` | `all_transients` is also a valid task, but the form offers it only for manual cleanup |
 
 The manual cleanup panel on the same tab runs the tasks you tick in the background and saves nothing. See [Database Cleanup](Database-Cleanup).
@@ -273,7 +276,7 @@ See [AI and MCP](AI-and-MCP).
 
 | Key | Default | Notes |
 |---|---|---|
-| `generation` | `1` | Incremented on every save. Part of every cache key |
+| `generation` | `1` | Incremented by a save that changes a setting reaching cached pages. Part of every cache key |
 | `cache.entry_budget` | `5000` | `0` to `200000`; `0` means no limit. Hourly garbage collection evicts the oldest entries above it, and warm runs stop when they reach it. Change it with a settings export, edit and import |
 | `cloudflare.drift_hash` | empty | Written by Cloudflare sync to record which cache policy the managed rule was built from |
 
@@ -283,6 +286,8 @@ The editor sidebar of every public post type has a **GT Performance** box. Its v
 
 | Label | Meta key | Values |
 |---|---|---|
+| Don't cache this page | `_gtperf_no_cache` | `1` when ticked. The page is never stored or optimized; in store mode it is sent `no-store` and Explain reports `page-option`. See [Page Cache](Page-Cache#per-page-options) |
+| Use original CSS | `_gtperf_original_css` | `1` when ticked. The page keeps its full stylesheets and no unused-CSS build is queued for it |
 | JavaScript on this page | `_gtperf_javascript` | Empty (site settings), `no_delay` (do not delay scripts), `off` (do not defer or delay scripts) |
 | Hero image | `_gtperf_hero` | A hero target (`attachment:<ID>`, `.<class>` or `url:<URL>`), optionally followed by `preload`. Overrides the site's hero rules |
 
@@ -295,6 +300,8 @@ Settings export, import and restore carry the non-secret values on this page, wi
 - `redis` and `xcloud`
 - `cloudflare.enabled`, `cloudflare.auth_mode`, `cloudflare.domain`, `cloudflare.zone_id`
 - credentials and `remove_data_on_uninstall`, which never leave the site
+
+Keys whose names look like credentials are left out too, with one reviewed exception: `bloat.disable_password_strength_meter` is a quick toggle, not a secret, and is exported, imported and restored like any other setting.
 
 See [Tools](Tools) and [WP-CLI](WP-CLI#config).
 

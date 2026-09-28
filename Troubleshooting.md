@@ -8,7 +8,7 @@ wp gt-performance health
 wp gt-performance cache explain --page-url=https://example.com/the-page/
 ```
 
-In the admin, the same evidence is on **Tools** (runtime status, health, purge receipts, queue) and **CSS Status**. See [Diagnostics](Diagnostics) for what each output means.
+In the admin, the same evidence is on **Tools** (runtime status, **Explain this page**, health, purge receipts, queue) and **CSS Status**, and **Setup > Verify** checks a real cached response end to end. `doctor` and `health` exit with status 1 when a check fails, so they also work in monitoring scripts. See [Diagnostics](Diagnostics) for what each output means.
 
 ## Turn everything off without changing settings
 
@@ -22,30 +22,29 @@ While it is defined:
 
 - no HTML transformation runs (unused CSS, JavaScript defer, delay and minified delivery, images, fonts, embeds, CDN rewriting);
 - no unused CSS is generated;
+- the page-cache drop-in serves nothing from the cache, so every request reaches WordPress;
 - pages WordPress renders are not stored and are sent with `Cache-Control: no-store, private, max-age=0` and `X-GT-Cache: SAFE-MODE`.
 
-Settings, the drop-ins and `WP_CACHE` are left alone, and the admin keeps working, so you can compare the site with and without GT Performance's changes and then remove the line. It is the answer to "something looks wrong and I cannot tell which option did it". Safe mode covers the HTML pipeline and page storage only; other settings, such as the **WordPress quick toggles** (emoji, Dashicons, feeds and so on), stay in effect.
+Settings, the drop-ins, `WP_CACHE` and the pages already on disk are left alone, and the admin keeps working, so you can compare the site with and without GT Performance's changes and then remove the line. It is the answer to "something looks wrong and I cannot tell which option did it". Safe mode covers the HTML pipeline and the page cache only; other settings, such as the **WordPress quick toggles** (emoji, Dashicons, feeds and so on), stay in effect. A copy held by Cloudflare or a host cache is outside its reach; purge it there if you need to see the uncached page through the edge.
 
-The page-cache drop-in does not read the constant, so pages stored before you added it are still served until they are gone. Purge once after adding it:
+Remove the line to return to normal, and the stored pages are served again.
 
-```bash
-wp gt-performance cache purge
-```
-
-Remove the line to return to normal. Source: [`SafeMode`](https://github.com/wpgaurav/gt-performance/blob/main/src/Core/SafeMode.php).
+To check a single page without touching `wp-config.php`, use **Tools > Explain this page** and follow **Open this page with every optimization off**. That link carries a `gtperf_safe_mode` nonce, works only for a signed-in administrator, and applies to that request alone. Source: [`SafeMode`](https://github.com/wpgaurav/gt-performance/blob/main/src/Core/SafeMode.php).
 
 ## Nothing is being cached
 
 Work down the list. Each step rules out the one above it.
 
-1. **Is the drop-in installed and `WP_CACHE` on?** `doctor` should show **Page drop-in** `owned` and **WP_CACHE** `enabled`; the Dashboard's **Page cache** card should say **Active**. Nothing is stored until both are true. `missing`: install it from **Dashboard > Operations > Install page-cache drop-in** or `wp gt-performance cache install-dropin`. `conflict`: see [Drop-in conflicts](#drop-in-conflicts-and-ownership).
-2. **Is Enable origin page cache on?** Page Cache tab. The health report shows "Origin page cache is disabled." when it is off.
-3. **Are you logged in?** `wordpress_logged_in_` is a bypass cookie. Test in a private window or with `curl`.
-4. **Ask for the rule.** `cache explain` names the deciding rule in `reason`, for example `cookie:wordpress_logged_in_` or `path:/account/`.
-5. **Look for an unknown query parameter.** Any parameter not on the ignored list bypasses the cache by design (`unknown_query:…`). Add parameters that never change the page to **Parameters that do not change content** on the Exceptions tab. See [Cache Exclusions](Cache-Exclusions).
-6. **Check the response.** A page that sets a cookie, returns anything but 200, is not HTML, sends `private` or `no-store`, or defines `DONOTCACHEPAGE` is never stored. With **Diagnostic logging** on, `X-GT-Cache: DYNAMIC` and `X-GT-Cache-Reason` tell you which.
-7. **Check the runtime config.** The drop-in reads `wp-content/cache/gt-performance/config.json`, encrypted with a key derived from `AUTH_KEY`. It needs PHP OpenSSL and an `AUTH_KEY` of at least 16 characters that is not the sample phrase. If the file is missing or cannot be decrypted, the drop-in quietly hands every request to WordPress. The health report's **Runtime configuration** check fails when the last save could not be published.
-8. **Did `AUTH_KEY` change?** After rotating salts, both drop-ins cannot decrypt their config. Save GT Performance settings once to re-encrypt it with the new key.
+1. **Run Setup's Verify.** **Setup > Verify** requests the home page as a visitor up to four times and says whether GT Performance served it from its cache, and if not, why. See [Setup](Setup#6-verify).
+2. **Which mode is it in?** `wp gt-performance cache status` prints `mode=store` or `mode=optimize-only`. In optimize-only mode nothing is stored here by design: your host's cache stores pages, and `X-GT-Cache` shows `OPTIMIZE-ONLY` (with Diagnostic logging on) rather than `HIT`. Check your host's own cache header instead. See [Page Cache](Page-Cache#cache-modes).
+3. **Is the drop-in installed and `WP_CACHE` on?** `doctor` should show **Page drop-in** `owned` and **WP_CACHE** `enabled`; the Dashboard's **Page cache** card should say **Active**. In store mode nothing is stored until both are true. `missing`: install it from **Setup** (**Save cache mode** with **Store pages**), **Dashboard > Operations > Install page-cache drop-in** or `wp gt-performance cache install-dropin`. `conflict`: see [Drop-in conflicts](#drop-in-conflicts-and-ownership).
+4. **Is Enable origin page cache on?** Page Cache tab. The health report shows "Origin page cache is disabled." when it is off.
+5. **Are you logged in?** `wordpress_logged_in_` is a bypass cookie. Test in a private window or with `curl`.
+6. **Ask for the rule.** `cache explain`, or **Tools > Explain this page**, names the deciding rule in `reason`, for example `cookie:wordpress_logged_in_`, `path:/account/`, or `page-option` for a post with **Don't cache this page** ticked in its editor box.
+7. **Look for an unknown query parameter.** Any parameter not on the ignored list or the cache-separately list bypasses the cache by design (`unknown_query:…`), and so does any parameter sent as an array (`query_array:…`). Add parameters that never change the page to **Parameters that do not change content**, and parameters whose every value is its own page to **Cache each value separately**, on the Exceptions tab. See [Cache Exclusions](Cache-Exclusions).
+8. **Check the response.** A page that sets a cookie, returns anything but 200, is not HTML, sends `private` or `no-store`, or defines `DONOTCACHEPAGE` is never stored. With **Diagnostic logging** on, `X-GT-Cache: DYNAMIC` and `X-GT-Cache-Reason` tell you which.
+9. **Check the runtime config.** The drop-in reads `wp-content/cache/gt-performance/config.json`, encrypted with a key derived from `AUTH_KEY`. It needs PHP OpenSSL and an `AUTH_KEY` of at least 16 characters that is not the sample phrase. If the file is missing or cannot be decrypted, the drop-in quietly hands every request to WordPress. The health report's **Runtime configuration** check fails when the last save could not be published.
+10. **Did `AUTH_KEY` change?** After rotating salts, both drop-ins cannot decrypt their config. Save GT Performance settings once to re-encrypt it with the new key.
 
 ## Drop-in conflicts and ownership
 
@@ -54,15 +53,15 @@ GT Performance owns `wp-content/advanced-cache.php` and `wp-content/object-cache
 | Status | Meaning | Fix |
 |---|---|---|
 | `owned` | The GT Performance drop-in is in place | Nothing. It is refreshed automatically when the plugin version, the plugin's location or the bundled drop-in changes |
-| `missing` | No drop-in | Install it from the Dashboard or with `wp gt-performance cache install-dropin` |
-| `conflict` | Another plugin's file is in place | Deactivate the other caching plugin (most remove their drop-in on deactivation). If the file is still there, delete it, then install GT Performance's |
+| `missing` | No drop-in | Install it from Setup, the Dashboard, or with `wp gt-performance cache install-dropin`. In optimize-only mode it is not needed |
+| `conflict` | Another plugin's file is in place | Deactivate the other caching plugin (most remove their drop-in on deactivation). If the file is still there, delete it, then install GT Performance's. If you want to keep the other cache, choose **Optimize only** on Setup instead |
 
 The installer also stops, rather than guessing, when `wp-config.php` needs a hand edit:
 
 - "wp-config.php contains a custom WP_CACHE declaration. Enable it manually before installing the drop-in."
 - "wp-config.php is not writable. Add define( 'WP_CACHE', true ); manually."
 
-Deactivating GT Performance removes both drop-ins when it owns them, restores its `WP_CACHE` change and clears its scheduled events. See [Installation](Installation) and [Redis Object Cache](Redis-Object-Cache).
+Deactivating GT Performance removes both drop-ins when it owns them, restores its `WP_CACHE` change, empties its page store, removes its Cloudflare Cache Rule when Cloudflare is connected, and clears its scheduled events. See [Installation](Installation#deactivating-and-uninstalling) and [Redis Object Cache](Redis-Object-Cache).
 
 Source: [`DropinInstaller`](https://github.com/wpgaurav/gt-performance/blob/main/src/Cache/DropinInstaller.php).
 
@@ -98,15 +97,19 @@ Expected while you are logged in: logged-in requests bypass the cache, so you al
    The receipt says whether the stored page was removed and whether the edge still served an old copy (`first_was_old_hit`).
 3. Re-check with a throwaway query parameter, not the bare URL. The bare URL may be answered by an edge copy.
 
-If a copy survives repeated purges with a growing `Age`, it is held by a layer GT Performance does not address: a host-managed Cloudflare, a host optimizer or a server cache in front of WordPress. Purge it from the host's dashboard, or wait for its lifetime to run out.
+If a copy survives repeated purges with a growing `Age`, it is held by a layer GT Performance does not address: a host-managed Cloudflare, a host optimizer or a server cache in front of WordPress. Purge it from the host's dashboard, or wait for its lifetime to run out. In optimize-only mode that layer is your host's page cache by design. GT Performance purges Cloudflare and, through the [xCloud](xCloud) integration, xCloud's caches, but no other host's cache, so purge it from the host after edits it does not clear on its own.
+
+After a WordPress, plugin or theme update the whole cache is purged, so a page that still shows old assets after an update is coming from one of those layers too.
 
 ## Cloudflare purges fail or do not take effect
 
 - **Read the result.** The Cloudflare tab's **Latest Cloudflare purge** shows **Accepted by Cloudflare**, **Failed; retry scheduled** or **Failed; action needed**, with the reason. When an interactive purge could not finish at the edge, the admin says "The local page cache was cleared, but Cloudflare could not finish its purge."
 - **Temporary failures retry by themselves.** Network errors, HTTP 429 and 5xx responses are retried up to three times through WP-Cron, 1, 2 and 4 minutes apart (or later when Cloudflare sends `Retry-After`). Only the batches that failed are sent again. With WP-Cron not running, retries wait; see [Diagnostics](Diagnostics#cron-health).
-- **Walk the connection.** **Run connection check** on the Cloudflare tab tests credentials, authentication, zone lookup and cache-rule read and write in order, and names the stage that fails.
+- **Walk the connection.** **Run connection check** on the Cloudflare tab tests credentials, authentication, zone lookup and cache-rule read and write in order, and names the stage that fails. It also warns when the site's DNS record is not proxied (grey cloud), in which case visitors never reach the Cloudflare cache, and when APO is on, whose copies GT Performance's purges do not clear.
 - **Zone ID missing.** "Cloudflare Zone ID is missing. Connect/sync Cloudflare before purging." Run **Connect/sync Cloudflare** once.
-- **After updating the plugin, sync once.** **Connect/sync Cloudflare** rewrites the managed cache rule to the current version. Other rules in the zone are preserved.
+- **After updating the plugin, sync once.** **Connect/sync Cloudflare** rewrites the managed cache rule to the current version and purges this site's hostnames. Other rules in the zone are preserved.
+- **The rule disappeared.** Deactivating GT Performance deletes its Cache Rule. After reactivating, the Cloudflare tab says so; run **Connect/sync Cloudflare** to restore it.
+- **Another site in the same zone lost its cache.** A full purge now purges only this site's hostnames, and each site keeps its own rule, so this no longer happens between sites on 1.2.0 or later.
 - **xCloud owns the edge.** When the xCloud integration is on and xCloud reports its Cloudflare Enterprise add-on or its own edge cache, direct Cloudflare purges and rule sync are switched off so two owners never fight over one edge. The health report shows an **Edge ownership** warning when both claim it. See [xCloud](xCloud).
 - **The purge was accepted but the old copy stays.** See the section above: another layer is holding it. Some host optimizers turn the plugin's `no-store`/`private` responses into cacheable ones, so a CDN in front of them keeps pages GT Performance never meant to be shared.
 
@@ -140,7 +143,7 @@ See [CSS Optimization](CSS-Optimization).
 
 CSS Status explains each page's result in plain language; visitors keep the original CSS while a build is queued, building or failed, so nothing breaks. The common causes:
 
-- **"Needs cache setup".** Builds need the page-cache drop-in and `WP_CACHE`, and the page must be cache-eligible. The build buttons are disabled while **Remove unused CSS** is off, **Enable origin page cache** is off, **Staged rollout** is 0% or safe mode is on.
+- **"Needs cache setup".** In store mode, builds need the page-cache drop-in and `WP_CACHE`, and the page must be cache-eligible. In optimize-only mode builds run without the drop-in, although this label still shows while it is absent. The build buttons are disabled while **Remove unused CSS** is off, **Enable origin page cache** is off, **Staged rollout** is 0% or safe mode is on.
 - **Queued for a long time.** Builds are background jobs, one per page, run by WP-Cron. Check **Tools > Background queue**: is optional work paused, are jobs failing? Check the health report's queue, queue runner and WP-Cron rows. `wp gt-performance queue run` drains the queue by hand.
 - **"The page was requested, but no build was recorded."** Each build is a loopback request: the server fetches its own page with a signed build token, a 30-second timeout and no redirects. The site must be able to reach itself. Firewalls, security plugins, HTTP authentication on a staging site and DNS that points the site's own hostname elsewhere all break it.
 - **"Requesting the page returned HTTP …"** Only pages that answer 200 can be built. A 404 or 410 result goes away on its own.

@@ -15,9 +15,7 @@ Every GT Performance constant uses the `GTPERF_` prefix. Nothing reads a `GTP_` 
 define( 'GTPERF_SAFE_MODE', true );
 ```
 
-Safe mode stops every HTML transformation (all six optimization stages and CDN URL rewriting), stops serving minified JavaScript, pauses CSS regeneration, and stops storing pages: responses get `Cache-Control: no-store, private, max-age=0` and `X-GT-Cache: SAFE-MODE`. It changes no setting, drop-in or `WP_CACHE`, so removing the line restores everything.
-
-The `advanced-cache.php` drop-in does not read this constant. Purge the page cache after defining it if pages already on disk must stop being served. See [Troubleshooting](Troubleshooting).
+Safe mode stops every HTML transformation (all six optimization stages and CDN URL rewriting), stops serving minified JavaScript, pauses CSS regeneration, and stops the page cache: the `advanced-cache.php` drop-in reads the constant too and serves nothing from the cache, and WordPress stores nothing and sends `Cache-Control: no-store, private, max-age=0` and `X-GT-Cache: SAFE-MODE`. It changes no setting, drop-in, `WP_CACHE` or stored page, so removing the line restores everything. See [Troubleshooting](Troubleshooting).
 
 Source: [`src/Core/SafeMode.php`](https://github.com/wpgaurav/gt-performance/blob/main/src/Core/SafeMode.php)
 
@@ -131,11 +129,11 @@ With no prefix from any source, the drop-in uses `gtperf:` followed by an MD5 ha
 | `WP_CACHE` | Must be `true` for WordPress to load `advanced-cache.php`, and for the plugin to store pages at all. Installing the drop-in adds `define( 'WP_CACHE', true ); // Added by GT Performance` to `wp-config.php`, or rewrites an existing `WP_CACHE` line and remembers the original. Deactivating the plugin removes its drop-ins and restores that line |
 | `DONOTCACHEPAGE` | A truthy value at the end of the response keeps that page out of the cache and sends `no-store` headers, including `CDN-Cache-Control` and `Cloudflare-CDN-Cache-Control` |
 | `WP_CONTENT_DIR` | Location of the cache root (`WP_CONTENT_DIR/cache/gt-performance`) and of both drop-ins |
-| `AUTH_KEY` | Encrypts the runtime files `config.json` and `redis-config.json`. It must be at least 16 characters and not the sample phrase, and PHP needs OpenSSL, or saving settings fails with a runtime-configuration error |
+| `AUTH_KEY` | Encrypts the runtime files `config.json` and `redis-config.json`, and keys the HMAC on the `X-GT-Preload` token that lets the plugin's own preloads rebuild stale pages. It must be at least 16 characters and not the sample phrase, and PHP needs OpenSSL, or saving settings fails with a runtime-configuration error. [Setup](Setup) checks both |
 | `SECURE_AUTH_SALT` | With `AUTH_KEY`, derives the key that encrypts saved secrets: the Cloudflare token and Global API Key, the Redis password, and the xCloud token |
 | `DB_NAME` | Part of the default Redis key prefix |
 | `DISABLE_WP_CRON` | When `true`, `doctor` and the health report check for overdue cron events and suggest a system cron line. The queue then depends on that cron. See [Diagnostics](Diagnostics) |
-| `AUTOSAVE_INTERVAL` | The **Autosave interval** setting defines this only if nothing has defined it yet. WordPress core defines it (60 seconds) before the setting is applied, so set the constant in `wp-config.php` if you need a different interval |
+| `AUTOSAVE_INTERVAL` | The **Autosave interval** setting defines this during `plugins_loaded`, ahead of WordPress core's 60-second default, when the setting is not 60 and nothing has defined it yet. A value set in `wp-config.php` wins |
 | `DB_ENGINE` | `sqlite`, or a `WP_SQLite_DB` database object, switches the plugin's named locks to an implementation that works without MySQL advisory locks, as on WordPress Studio and Playground |
 
 Rotating `AUTH_KEY` makes the existing runtime files unreadable. Until the settings are saved again, the page-cache drop-in serves nothing and the Redis drop-in falls back to what the constants alone define. Rotating `AUTH_KEY` or `SECURE_AUTH_SALT` also makes saved secrets unreadable; enter the Cloudflare, Redis and xCloud credentials again, or supply them as constants.
@@ -160,7 +158,7 @@ Not for you to set. Listed because they appear in stack traces and in the drop-i
 
 | Constant | Value |
 |---|---|
-| `GTPERF_VERSION` | Plugin version, for example `1.1.0` |
+| `GTPERF_VERSION` | Plugin version, for example `1.2.0` |
 | `GTPERF_FILE` | Absolute path of `gt-performance.php` |
 | `GTPERF_DIR` | Absolute path of the plugin directory |
 | `GTPERF_BASENAME` | `gt-performance/gt-performance.php` in a standard install |

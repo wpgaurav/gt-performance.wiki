@@ -56,7 +56,7 @@ Available with Read-only or Read and operate. They return saved or local evidenc
 
 | Ability | Input | Returns |
 |---|---|---|
-| `gt-performance/get-status` | none | Plugin, WordPress and PHP versions; schema version and queue readiness; database engine (`mysql` or `sqlite`); which modules are on; Abilities API, MCP Adapter and AI Client availability; the access mode; when the queue runner and the latest warm run last reported |
+| `gt-performance/get-status` | none | Plugin, WordPress and PHP versions; schema version and queue readiness; database engine (`mysql` or `sqlite`); which modules are on, including `optimize_only` for the cache mode; Abilities API, MCP Adapter and AI Client availability; the access mode; when the queue runner and the latest warm run last reported |
 | `gt-performance/explain-url` | `url`, optional `variant` (`public` or `mobile`) | The [Explain This Page](Diagnostics#explain-this-page) report: cacheability and reason, cache key, stored page state and size, Cloudflare rule agreement. Does not request the URL |
 | `gt-performance/get-health` | none | The redacted [health report](Tools#health-report) with its overall status |
 | `gt-performance/list-jobs` | optional `status`, `type`, `cursor`, `limit` (1-100, default 20) | Background jobs, newest first, with status, attempts, timing and redacted errors. Payloads are omitted. Page with `next_cursor` |

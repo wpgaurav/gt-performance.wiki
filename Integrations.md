@@ -77,6 +77,22 @@ When Elementor, Bricks, Divi, Beaver Builder, Oxygen, Breakdance, WPBakery, Briz
 
 **FluentCart**, **Easy Digital Downloads**, and **WooCommerce** (all on by default) contribute cart, checkout, account, receipt, session-cookie, and query bypass rules only while the matching plugin is active. With automatic protection on, their stylesheets are also left out of unused-CSS pruning. See [Commerce Safety](Commerce-Safety).
 
+## Language and currency plugins
+
+The page cache stores one copy per URL (and per value of a parameter listed under **Cache each value separately**). A plugin that picks a language from a cookie or the browser, or remembers each visitor's currency, can therefore show two visitors different pages at the same URL, and a cached copy can reach someone who chose another language or currency. GT Performance detects these plugins and tells you what to set. It changes nothing automatically, because which cookie or parameter carries the choice depends on how each site is set up.
+
+| Kind | Plugins detected |
+|---|---|
+| Language | WPML, Polylang (and Polylang Pro), TranslatePress, Weglot |
+| Currency | WooCommerce Multilingual & Multicurrency, CURCY Multi Currency for WooCommerce, FOX Currency Switcher (WOOCS), Aelia Currency Switcher, Price Based on Country |
+
+What the **Detected plugin compatibility** list says for each active one (status **Review cache setup**):
+
+- **Language plugins.** Each language is cached separately when it has its own URL (a directory, subdomain, or domain). If the language comes from a `?lang=` parameter, add `lang` under **Cache each value separately**. If it is detected from a cookie or the browser, turn that redirect off or add its cookie to **Cookie prefixes that bypass cache**, or visitors can get a page in another language.
+- **Currency plugins.** Add the switcher's currency cookie to **Cookie prefixes that bypass cache** so visitors who switch get fresh pages, or check that the plugin converts prices in the browser.
+
+While any of them is active, the health report (Tools, Site Health, `wp gt-performance health`) shows a **Language and currency plugins** warning naming them, and step 5 of [Setup](Setup) flags them for review. The warning stays as long as the plugin is active, whatever you have set, so read it as a reminder rather than a failure. See [Cache Exclusions](Cache-Exclusions) and [Page Cache](Page-Cache#caching-each-value-of-a-parameter-separately).
+
 ## Other cache and optimization plugins
 
 The **Detected plugin compatibility** list shows every known plugin with a status:
@@ -85,12 +101,13 @@ The **Detected plugin compatibility** list shows every known plugin with a statu
 |---|---|
 | **Protected** | Active, and GT Performance applies the protection described next to it |
 | **Review ownership** | Active full-page cache (FlyingPress, WP Rocket, LiteSpeed Cache, WP Super Cache, W3 Total Cache) or overlapping optimizer (Autoptimize, Jetpack Boost). Choose one owner. |
+| **Review cache setup** | Active language or currency plugin. See [Language and currency plugins](#language-and-currency-plugins) |
 | **Perfmatters owns optimization** | Perfmatters is active and set as the owner |
 | **Not active** | The plugin is not active on this site |
 
-Page builders appear in the list only while active.
+Page builders and language or currency plugins appear in the list only while active. The page-cache plugins are also listed in step 2 of [Setup](Setup).
 
-GT Performance never overwrites a drop-in it did not install. If another plugin owns `advanced-cache.php` or `object-cache.php`, the Tools and Object Cache tabs report it as **Owned by another plugin** and installation refuses. Disable the other plugin first: running two page caches is not a configuration, it is a bug.
+GT Performance never overwrites a drop-in it did not install. If another plugin owns `advanced-cache.php` or `object-cache.php`, the Tools and Object Cache tabs report it as **Owned by another plugin** and installation refuses. Disable the other plugin first: running two page caches is not a configuration, it is a bug. When the other cache is your host's rather than a plugin's, use [optimize-only mode](Page-Cache#cache-modes) instead.
 
 ## Recommended defaults
 

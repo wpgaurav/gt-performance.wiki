@@ -3,6 +3,7 @@
 **Getting started**
 - [Home](Home)
 - [Installation](Installation)
+- [Setup](Setup)
 - [Upgrading](Upgrading)
 
 **Caching**

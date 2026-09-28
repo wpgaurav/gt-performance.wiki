@@ -1,8 +1,8 @@
 # Cloudflare
 
-Manages exactly one Cloudflare **Cache Rule** and purges exact URLs. Everything works on the **Free** plan: no Workers, no APO, no Argo, no paid plan.
+Manages one Cloudflare **Cache Rule** for this site's hostname, purges exact URLs, and purges this site's hostnames when everything has to go. Everything works on the **Free** plan: no Workers, no APO, no Argo, no paid plan.
 
-Off by default. Configure it on the **Cloudflare** tab.
+Off by default. Configure it on the **Cloudflare** tab, or in step 4 of [Setup](Setup).
 
 ## Credentials
 
@@ -47,15 +47,17 @@ Cloudflare offers no sign-in flow a plugin could use, so there is no "Connect wi
 ## Connect and synchronize
 
 1. Save your credentials. Optionally set **Domain** (used for zone discovery) or **Zone ID** (skips discovery).
-2. Click **Connect/sync Cloudflare** (on the Cloudflare tab or the Dashboard).
+2. Click **Connect/sync Cloudflare** (on the Cloudflare tab, the Dashboard, or the Setup tab).
 
-Sync discovers the zone when **Zone ID** is blank (it looks up the domain's last two labels first, then longer names, and matches only active zones), saves the Zone ID, creates or updates the managed rule, and turns the integration on. Before it writes, it stores a copy of the zone's current cache ruleset in the `gt_performance_cloudflare_backup` option. When the zone has no cache ruleset yet, sync creates one named "GT Performance cache rules".
+Sync discovers the zone when **Zone ID** is blank (it looks up the domain's last two labels first, then longer names, and matches only active zones), saves the Zone ID, creates or updates this site's managed rule, and turns the integration on. When the zone has no cache ruleset yet, sync creates one named "GT Performance cache rules".
 
-Every other rule in the zone is left alone.
+After writing the rule, every sync purges this site's hostnames at Cloudflare. Pages Cloudflare stored while the rule was absent or different (a page WordPress sent without the plugin's headers, for example, which Cloudflare keeps for its default two hours) are not known to be right under the new rule. A failed purge is reported: the admin notice and `wp gt-performance cloudflare sync` say the rule is synchronized but the purge failed, and pages stored earlier may be served until they expire.
+
+Every other rule in the zone is left alone. Sync does not save a copy of the zone's ruleset; releases before 1.2.0 wrote one to the `gt_performance_cloudflare_backup` option but never read it, and uninstall still removes that option.
 
 ## The managed rule
 
-GT Performance compiles your bypass policy (paths, cookie prefixes, and query parameters from the [Exceptions](Cache-Exclusions) tab, plus everything the active [commerce adapters](Commerce-Safety) and integrations add) into one rule with the ref `gt-performance-free-html-cache`. With default settings on `example.com`, the expression begins:
+GT Performance compiles your bypass policy (paths, cookie prefixes, and query parameters from the [Exceptions](Cache-Exclusions) tab, plus everything the active [commerce adapters](Commerce-Safety) and integrations add) into one rule per hostname. With default settings on `example.com`, the expression begins:
 
 ```
 (http.host eq "example.com")
@@ -93,6 +95,12 @@ A custom cache key is an Enterprise capability. Sync always tries it first. When
 
 The expression is never truncated. If Cloudflare rejects it, the sync fails and the notice shows Cloudflare's reason.
 
+### One rule per hostname
+
+Each site's rule has its own ref, `gt-performance-html-` followed by the first 16 hex characters of the SHA-256 of the lowercased hostname. Sites that share a zone (`example.com` and `shop.example.com` on separate installs) therefore each keep their own rule: one site's sync never overwrites another's, and one site's deactivation never deletes another's.
+
+Releases before 1.2.0 used one fixed ref, `gt-performance-free-html-cache`, for every site. A rule under that ref still belongs to the site whose hostname its expression names (it starts with `(http.host eq "<host>")`), and that site keeps managing it under the old ref: Cloudflare does not let a ref change, so an update keeps the ref it has, and the preview does not count the old ref as drift. A legacy rule that names another host is left to that site.
+
 ### Edge cache lifetime
 
 **Cloudflare edge cache lifetime** (`cloudflare.edge_ttl`) defaults to `0`, which respects the origin. The origin sends `Cache-Control: public, max-age=<browser TTL>, s-maxage=<fresh time left>, stale-while-revalidate=<stale TTL>` on cacheable pages and `no-store` (plus `CDN-Cache-Control` and `Cloudflare-CDN-Cache-Control: no-store`) on everything it bypasses, so Cloudflare stores only what the origin would.
@@ -105,7 +113,7 @@ A positive value (up to 31536000 seconds) switches the rule to override origin f
 
 The plugin budgets for Cloudflare Free's 10 cache rules. Sync updates the existing managed rule in place, and refuses to create a new one when the zone already holds 10 rules.
 
-It also reads every other enabled cache rule in the same phase that names this hostname or never tests `http.host` at all (so it applies to every hostname in the zone). These are listed as potential overlaps, marked when they match every hostname or bypass cache. GT Performance reports them and never edits them.
+It also reads every other enabled cache rule in the same phase that names this exact hostname (in quotes, so a rule for `shop.example.com` is not mistaken for one for `example.com`) or never tests `http.host` at all (so it applies to every hostname in the zone). These are listed as potential overlaps, marked when they match every hostname or bypass cache. GT Performance reports them and never edits them. Another site's managed rule in the same zone counts toward the 10-rule budget like any other rule.
 
 ### Preview before you sync
 
@@ -128,18 +136,18 @@ Saving settings changes the origin policy immediately but never rewrites the Clo
 
 ### Automatic purges
 
-When the origin purges URLs (post saves, comments, term changes, commerce stock and price updates), the same URLs are queued for Cloudflare, de-duplicated, and sent once at the end of the request. A full origin purge sends a single purge-everything request instead.
+When the origin purges URLs (post saves, comments, term changes, commerce stock and price updates), the same URLs are queued for Cloudflare, de-duplicated, and sent once at the end of the request. Query variants of a purged page (see [Page Cache](Page-Cache#caching-each-value-of-a-parameter-separately)) are sent with it.
 
-Purge-everything clears the **entire zone**, including other hostnames in it. Full origin purges happen when you use **Purge GT cache**, when you publish with **Cache clearing after publishing** set to **Entire page and edge cache**, when you switch themes or save the Customizer or a menu, and whenever settings are saved in wp-admin (every save starts a new cache generation). See [Purging](Purging).
+A full origin purge sends one purge-by-hostname request for this site's canonical hosts (the hosts of `home_url()` and `site_url()`, plus any added with `gt_performance_canonical_hosts`) instead of Cloudflare's purge-everything, so other sites and subdomains in the same zone keep their cache. Purge by hostname is available on every plan. Full origin purges happen when you use **Purge GT cache**, when you publish with **Cache clearing after publishing** set to **Entire page and edge cache**, when you switch themes, save the Customizer or a menu, or update WordPress, a plugin or a theme, and when a settings save in wp-admin changes a setting that reaches cached pages (see [Page Cache](Page-Cache#the-cache-key)). The same hostname purge is sent, at the edge only, by `cloudflare purge` without `--page-url`, by every sync, and when you disconnect or deactivate (below). See [Purging](Purging).
 
-REST API edits authenticated with an Application Password, which carry no login cookie, purge the edge as well as the origin.
+The Cloudflare integration loads whenever a purge fires, so purges from REST API edits authenticated with an Application Password, and from signed-out visitors' requests (an auto-approved comment, a checkout that sells a product out), reach the edge as well as the origin.
 
 ### How purge requests are sent
 
 - **Batches of 100.** Exact URLs are sent to Cloudflare's purge endpoint 100 entries per request.
 - **Device variants.** With **Separate cache for mobile HTML** on, each URL is purged as the plain URL plus three entries carrying `CF-Device-Type: desktop`, `mobile`, and `tablet`, matching the rule's cache-by-device-type key.
 - **Retries.** A transport failure, HTTP 429, or HTTP 5xx is retried up to three times through WP-Cron. Each retry waits the longer of 60 seconds doubled per attempt and Cloudflare's `Retry-After` (capped at one day). Only the batches Cloudflare did not process are retried, with their device headers intact, and a retry never runs against a zone other than the one it was queued for. Other errors (a missing permission, for example) are not retried.
-- **Full purge wins.** A successful purge-everything cancels every queued URL purge and scheduled retry.
+- **Full purge wins.** A successful hostname purge cancels every queued URL purge and scheduled retry.
 
 The **Latest Cloudflare purge** panel on the Cloudflare tab shows the most recent result: **Accepted by Cloudflare**, **Failed; retry scheduled**, or **Failed; action needed**, with the time and Cloudflare's message. "Accepted" means Cloudflare took the request. It does not prove what visitors now receive.
 
@@ -158,14 +166,27 @@ wp gt-performance cloudflare status
 wp gt-performance cloudflare plan
 wp gt-performance cloudflare sync
 wp gt-performance cloudflare purge --page-url=https://example.com/some-post/
-wp gt-performance cloudflare purge            # purges the entire zone
+wp gt-performance cloudflare purge            # purges this site's hostnames
+wp gt-performance cloudflare disconnect [--forget]
 ```
 
-`cloudflare purge` talks to Cloudflare directly and touches only the edge. `wp gt-performance cache purge` clears the origin first and then the edge. See [WP-CLI](WP-CLI).
+`cloudflare purge` talks to Cloudflare directly and touches only the edge. Its `--page-url` must be on one of this site's canonical hosts. `wp gt-performance cache purge` clears the origin first and then the edge. See [WP-CLI](WP-CLI).
+
+## Disconnecting and deactivating
+
+**Disconnect Cloudflare** (on the Cloudflare tab while the integration is on) and `wp gt-performance cloudflare disconnect`:
+
+1. delete this site's managed Cache Rule and no other rule;
+2. purge this site's hostnames at Cloudflare, so no page stored under the rule lingers;
+3. turn the integration off.
+
+The credentials and Zone ID stay, so reconnecting is one sync away. `--forget` also deletes the saved token, Global API Key, account email and Zone ID. If the purge fails, the notice (or a WP-CLI warning) says so, and pages Cloudflare already stored stay until they expire unless you purge them in the Cloudflare dashboard.
+
+Deactivating the plugin does the same first two steps, best effort and without blocking deactivation, but leaves the integration on for when you reactivate. It is skipped while xCloud owns the edge. After reactivation the Cloudflare tab warns that GT Performance deleted its rule when it was deactivated and that Cloudflare is not caching pages for this site until you run **Connect/sync Cloudflare**. If the zone could not be reached during deactivation, the rule stays and `cloudflare disconnect` can finish the job.
 
 ## Connection check
 
-**Run connection check** walks each stage in order and stops at the first failure:
+**Run connection check** walks each stage in order and stops at the first failure. Two stages warn rather than fail, and the summary says when a stage needs attention:
 
 | Stage | What it checks |
 |---|---|
@@ -174,6 +195,8 @@ wp gt-performance cloudflare purge            # purges the entire zone
 | Credentials | The token, or the Global API Key and email, are readable |
 | Authentication | Cloudflare accepts them; a token must report `active` |
 | Zone lookup | The saved Zone ID can be read, or the domain resolves to an active zone; reports the zone and plan name |
+| Traffic through Cloudflare | Warns when a DNS record for the site's host is DNS only (grey cloud), because visitors then go straight to the origin and the rule and purges have no effect. When the token cannot read DNS (the recommended token has no DNS permission), it checks the home page for Cloudflare's `CF-Ray` header instead |
+| Automatic Platform Optimization | Warns when APO is on for the zone: APO caches HTML with its own rules and purges through Cloudflare's plugin, so GT Performance's purges do not clear APO's copies. Turn APO off, or turn off this integration and let APO own the edge. Skipped when the token cannot read the setting |
 | Cache rules read | The zone's cache ruleset can be read (a zone with no ruleset yet passes) |
 | Cache rules write | Rewrites the managed rule with its own current contents, which changes nothing but proves the write permission. Skipped until the rule exists. |
 
@@ -198,7 +221,7 @@ To see a true origin render, request the page with a cache-busting query string 
 
 ## Source
 
-[CloudflareModule.php](https://github.com/wpgaurav/gt-performance/blob/main/src/Cloudflare/CloudflareModule.php) · [RuleExpression.php](https://github.com/wpgaurav/gt-performance/blob/main/src/Cloudflare/RuleExpression.php) · [RuleCompiler.php](https://github.com/wpgaurav/gt-performance/blob/main/src/Cloudflare/RuleCompiler.php) · [RuleManager.php](https://github.com/wpgaurav/gt-performance/blob/main/src/Cloudflare/RuleManager.php) · [ConnectionDiagnostics.php](https://github.com/wpgaurav/gt-performance/blob/main/src/Cloudflare/ConnectionDiagnostics.php) · [TokenProvisioner.php](https://github.com/wpgaurav/gt-performance/blob/main/src/Cloudflare/TokenProvisioner.php)
+[CloudflareModule.php](https://github.com/wpgaurav/gt-performance/blob/main/src/Cloudflare/CloudflareModule.php) · [Disconnector.php](https://github.com/wpgaurav/gt-performance/blob/main/src/Cloudflare/Disconnector.php) · [RuleExpression.php](https://github.com/wpgaurav/gt-performance/blob/main/src/Cloudflare/RuleExpression.php) · [RuleCompiler.php](https://github.com/wpgaurav/gt-performance/blob/main/src/Cloudflare/RuleCompiler.php) · [RuleManager.php](https://github.com/wpgaurav/gt-performance/blob/main/src/Cloudflare/RuleManager.php) · [ConnectionDiagnostics.php](https://github.com/wpgaurav/gt-performance/blob/main/src/Cloudflare/ConnectionDiagnostics.php) · [TokenProvisioner.php](https://github.com/wpgaurav/gt-performance/blob/main/src/Cloudflare/TokenProvisioner.php)
 
 ## Related
 

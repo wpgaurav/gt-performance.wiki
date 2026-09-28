@@ -1,6 +1,6 @@
 # Tools
 
-**GT Performance > Tools** holds the operational views: runtime status, the health report, cache warming, verified purge receipts, settings history with export and import, and the background queue. The everyday buttons (install drop-ins, purge, sync Cloudflare) are on the Dashboard under **Operations**.
+**GT Performance > Tools** holds the operational views: runtime status, Explain this page, the health report, cache warming, verified purge receipts, settings history with export and import, and the background queue. The everyday buttons (install drop-ins, purge, sync Cloudflare) are on the Dashboard under **Operations**.
 
 Everything here is also available from WP-CLI. See [WP-CLI](WP-CLI).
 
@@ -15,7 +15,23 @@ A quick read of the four things caching depends on:
 | Redis drop-in | Installed by GT Performance, Not installed, Owned by another plugin |
 | Cache directory | Writable, Not writable |
 
-GT Performance never overwrites a drop-in owned by another plugin. See [Troubleshooting](Troubleshooting#drop-in-conflicts-and-ownership).
+GT Performance never overwrites a drop-in owned by another plugin. See [Troubleshooting](Troubleshooting#drop-in-conflicts-and-ownership). In [optimize-only mode](Page-Cache#cache-modes) the page-cache drop-in is not used, so **Not installed** is expected there.
+
+## Explain this page
+
+Why one URL is or is not cached, and what the origin and Cloudflare hold for it. Enter a URL on the home host (the home page is filled in) and press **Explain**. It is checked as a signed-out visitor; nothing is fetched or purged.
+
+| Row | Shows |
+|---|---|
+| URL | The URL explained |
+| Decision | **Cacheable**, or **Bypassed** with the machine-readable reason, such as `path:/cart/` or `page-option` |
+| Origin copy | **Stored and fresh**, **Stored, stale (served while it is rebuilt)**, **Stored, expired (the next visit rebuilds it)**, or **Not stored** |
+| Stored, Fresh until | When the stored copy was written and until when it is fresh |
+| Size | The stored copy's size |
+| Cache key | The first 12 characters of the key hash, the same value as `X-GT-Cache-Key` |
+| Cloudflare | Shown when Cloudflare is connected: whether the managed rule agrees with the origin, or the disagreement to fix |
+
+Below the report, **Open this page with every optimization off** opens the URL in per-request safe mode, for an administrator only. The admin bar's **Explain this page** item opens this panel with the current page's URL filled in. The report is the same one `wp gt-performance cache explain` prints; see [Diagnostics](Diagnostics#explain-this-page).
 
 ## Health report
 
@@ -23,7 +39,7 @@ One bounded report, shared by four places:
 
 - **Tools > Health**: a table of Check, Status (**Pass**, **Review**, **Fail** or **Info**), Detail and Observed.
 - WordPress **Site Health**, as the **GT Performance health** test. See [Diagnostics](Diagnostics#health-report-and-site-health).
-- WP-CLI:
+- WP-CLI, which exits with status 1 when any check fails:
   ```bash
   wp gt-performance health                 # table: label, status, value, source
   wp gt-performance health --format=json   # the redacted support export
@@ -38,21 +54,22 @@ Every check reads saved state or a cheap local probe. The report requests no pag
 | Queue runner | No scheduled queue run recorded yet, or the last one was more than 15 minutes ago |
 | WP-Cron | `DISABLE_WP_CRON` is set and scheduled events are more than 15 minutes overdue |
 | Cache storage | The cache directory is not writable (Fail) |
-| Page-cache drop-in | The drop-in is missing or `WP_CACHE` is off (Review), or another plugin owns the drop-in (Fail). Info when origin page cache is disabled |
+| Page-cache drop-in | The drop-in is missing or `WP_CACHE` is off (Review), or another plugin owns the drop-in (Fail). Info when origin page cache is disabled, or in optimize-only mode, where it says the host's page cache stores pages and the drop-in is not used |
 | Object-cache drop-in | Shown only when Redis is enabled; Review when the drop-in is not GT Performance's |
 | Edge ownership | Shown only when xCloud and direct Cloudflare both claim the edge |
 | Runtime configuration | The last settings save could not be published to the runtime config (Fail) |
 | Purge verification | The latest of the last 5 verification receipts was not `verified`. Info when none has been run |
 | Unused CSS reports | Shown only when unused CSS is on; Review when any of the 50 most recent reports failed |
+| Language and currency plugins | Shown only while one of the [language or currency plugins](Integrations#language-and-currency-plugins) GT Performance detects is active, always as Review. It names them and points to Integrations for what to set |
 | Cache warming | The latest run is partial or capacity limited, has failed URLs, or has made no progress for 30 minutes. Info when no run has been recorded |
 
-The overall result is the worst check. The support export contains `schema_version`, `observed_at`, the plugin, WordPress, PHP and database schema versions, and the checks. Before it leaves wp-admin, every string has the WordPress and content directory paths replaced with `[abspath]` and `[content]`, URLs cut down to scheme, host and path, and token- or password-like values redacted.
+The overall result is the worst check. Check names and messages are translatable, so they follow the site's language when a translation is installed; the plugin ships its template as `languages/gt-performance.pot`. The support export contains `schema_version`, `observed_at`, the plugin, WordPress, PHP and database schema versions, and the checks. Before it leaves wp-admin, every string has the WordPress and content directory paths replaced with `[abspath]` and `[content]`, URLs cut down to scheme, host and path, and token- or password-like values redacted. The WP-Cron check leaves out the server runner command, which carries an absolute path, and points to `wp gt-performance doctor` for it.
 
 Source: [`HealthReport`](https://github.com/wpgaurav/gt-performance/blob/main/src/Diagnostics/HealthReport.php).
 
 ## Cache warming
 
-The Cache warming panel shows the latest warm run: its state (Discovering, Warming, Complete, Partial, Capacity limited or Superseded), how many pages the origin actually stored (**Origin ready**), how many only the edge answered (**Edge only**), how many are waiting or failed, and how many sitemaps were read. **Start warm run** queues a new run. See [Cache Warming](Cache-Warming).
+The Cache warming panel shows the latest warm run: its state (Discovering, Warming, Complete, Partial, Capacity limited or Superseded), how many pages the origin actually stored (**Origin ready**), how many only the edge answered (**Edge only**), how many are waiting or failed, and how many sitemaps were read. **Start warm run** queues a new run. In optimize-only mode it queues nothing and says why. See [Cache Warming](Cache-Warming).
 
 ## Verified purge receipts
 
@@ -76,7 +93,7 @@ The Settings history panel lists each revision:
 
 ### Restoring
 
-**Restore these values** applies that revision's values on top of the current settings, through an ordinary settings save: values are sanitized again, the runtime config is published, the cache generation advances (so cached pages rebuild), and the values being replaced become a new history entry. The restore is refused with "Settings changed after this preview. Review the current settings and try again." if anyone saved in the meantime.
+**Restore these values** applies that revision's values on top of the current settings, through an ordinary settings save: values are sanitized again, the runtime config is published, the cache generation advances when a restored value reaches cached pages, so they rebuild (a restore from wp-admin also purges them; see [Page Cache](Page-Cache#the-cache-key)), and the values being replaced become a new history entry. The restore is refused with "Settings changed after this preview. Review the current settings and try again." if anyone saved in the meantime.
 
 A restore never touches:
 
@@ -112,7 +129,7 @@ Sources: [`RevisionRepository`](https://github.com/wpgaurav/gt-performance/blob/
 {
   "format": "gt-performance-settings",
   "schema_version": 1,
-  "plugin_version": "1.1.0",
+  "plugin_version": "1.2.0",
   "exported_at": "2026-09-27T10:00:00+00:00",
   "settings_hash": "…",
   "settings": {
@@ -133,7 +150,7 @@ Sources: [`RevisionRepository`](https://github.com/wpgaurav/gt-performance/blob/
 - all Redis settings and all xCloud settings;
 - Cloudflare's enabled state, authentication mode, domain and zone ID;
 - **Remove all data when the plugin is deleted**;
-- any key whose name looks like a credential. This also drops the quick toggle `bloat.disable_password_strength_meter`, whose name contains "password".
+- any key whose name looks like a credential (it contains `token`, `secret`, `password`, `passwd`, `username`, `email`, `api_key`, `private` or `credential`). The quick toggle `bloat.disable_password_strength_meter` is a reviewed exception and is exported; any new credential-like key is still left out.
 
 The CDN URL is included, so review it before importing a file on another site.
 

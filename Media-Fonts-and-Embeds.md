@@ -118,11 +118,13 @@ The hourly cleanup removes generated font files that nothing has read or modifie
 
 ## YouTube embeds
 
-**Lightweight YouTube previews** replaces a YouTube `<iframe>` (`youtube.com/embed/`, `youtube-nocookie.com/embed/`, or `youtu.be/`) with a 16:9 box showing the video's thumbnail and a **Play** button. On click, the real player loads from `youtube-nocookie.com` with autoplay.
+**Lightweight YouTube previews** replaces a YouTube `<iframe>` (`youtube.com/embed/`, `youtube-nocookie.com/embed/`, or `youtu.be/`) with a 16:9 box showing the video's thumbnail and YouTube's red play button. A click anywhere on the thumbnail loads the real player from `youtube-nocookie.com` with autoplay.
 
 - The embed's own parameters (start time, captions, and so on) carry over to the player.
 - Playlist (`videoseries`) and live-stream embeds have no single thumbnail, so they are left as real embeds.
-- The button is labelled with the iframe's `title` for screen readers.
+- The button covers the whole thumbnail and is labelled with the iframe's `title` for screen readers.
+- The preview's styles are one stylesheet in the page's `<head>`; only the thumbnail is set inline. Inside a theme with responsive embeds, where core reserves the 16:9 box on the embed block's wrapper, the preview is pinned over that box the way core pins an iframe, so no empty band appears above it, and a theme's own embed wrapper can position it too.
+- Pages cached before 1.1.1 keep the older preview until they are rebuilt.
 
 A standard embed loads YouTube's player and its third-party connections on every page view, whether or not anyone watches. The preview costs one image. Thumbnails load from `i.ytimg.com` in the visitor's browser; your server sends nothing to YouTube.
 
