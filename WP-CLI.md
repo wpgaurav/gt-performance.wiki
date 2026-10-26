@@ -180,14 +180,16 @@ Connection diagnostics (the stage-by-stage check) run from the Cloudflare tab, n
 ## xcloud
 
 ```bash
-wp gt-performance xcloud [<action>]
+wp gt-performance xcloud [<action>] [--page-url=<url>]
 ```
 
 | Action | Effect |
 |---|---|
-| `status` | Prints the saved state: enabled, domain, site, page cache, Cloudflare Enterprise, free edge cache, Enterprise edge traffic over 12 hours, last check |
+| `status` | Prints the saved state: enabled, domain, site, page cache, Cloudflare Enterprise, `enterprise_purge` (`xcloud-plugin`, `unusable` or `not-installed`), free edge cache, Enterprise edge traffic over 12 hours, last check |
 | `refresh` | Reads the site's cache state from the xCloud API, saves it, turns the integration on, and prints the result as JSON |
-| `purge` | Purges the narrowest host cache layer the last refresh found. Enterprise purge fails closed |
+| `purge` | With xCloud's purge plugin, purges Cloudflare Enterprise first (the whole site, or one page with `--page-url`), then the narrowest host cache layer when an API token is connected. Without the plugin, Enterprise purge fails closed |
+
+`wp gt-performance doctor` reports `Cloudflare: paused (xCloud Enterprise)` and `xCloud: enterprise purge` while xCloud's purge plugin is installed.
 
 See [xCloud](xCloud).
 

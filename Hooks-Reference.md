@@ -102,10 +102,26 @@ After a page is written to the origin cache. The plugin records the page's conte
 ### `gt_performance_purged_urls`
 
 ```php
-do_action( 'gt_performance_purged_urls', array $urls, string $scope )
+do_action( 'gt_performance_purged_urls', array $urls, string $scope, array $primary )
 ```
 
-After origin entries for these URLs were deleted. `$scope` is `origin`. `$urls` includes the full URLs of any recorded query variants of the purged pages. The Cloudflare integration collects the URLs and sends one purge at shutdown; the xCloud integration purges its host cache once per request. The first time either purge action fires in a request, the plugin loads the Cloudflare, xCloud and Redis modules if the request had not loaded them, so the edge hears about purges from anonymous requests too.
+After origin entries for these URLs were deleted. `$scope` is `origin`. `$urls` includes the full URLs of any recorded query variants of the purged pages. `$primary` (1.3.6 and later) holds the URLs the change names directly, such as a post's permalink, home and archives, with their variants. It equals `$urls` unless a post change marked them. The Cloudflare integration collects the URLs and sends one purge at shutdown; the xCloud integration purges its host cache once per request; the xCloud Enterprise purge sends the batch to xCloud's purge plugin, or only `$primary` when the batch is over 300 URLs. The first time either purge action fires in a request, the plugin loads the Cloudflare, xCloud and Redis modules if the request had not loaded them, so the edge hears about purges from anonymous requests too.
+
+### `gt_performance_xcloud_enterprise_purge`
+
+```php
+apply_filters( 'gt_performance_xcloud_enterprise_purge', bool $enabled ): bool
+```
+
+Whether GT Performance purges xCloud Cloudflare Enterprise through xCloud's purge plugin when that plugin is installed. Default `true`. Return `false` to leave Enterprise purging to xCloud's plugin alone. With `false`, direct Cloudflare is no longer paused. Since 1.3.6. See [xCloud](xCloud).
+
+### `gt_performance_purge_paginated_listings`
+
+```php
+apply_filters( 'gt_performance_purge_paginated_listings', bool $purge ): bool
+```
+
+Whether a post change also purges page two and later of the listings it appears in. Default `false`: only page one is purged and later pages refresh when their copies expire. Since 1.3.6. See [Purging](Purging).
 
 ### `gt_performance_purged_all`
 

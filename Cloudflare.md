@@ -213,6 +213,8 @@ Two systems editing cache behavior on one zone produces results nobody can expla
 
 Disable one of the two.
 
+When xCloud's automatic cache purge plugin is installed (1.3.6 and later), the choice is made for you. The site is served from xCloud's Cloudflare zone, so direct Cloudflare is paused: its settings are kept, it makes no API calls, and the connection check reports **Edge ownership** as a warning instead of a failure. GT Performance purges xCloud Cloudflare Enterprise through that plugin. See [xCloud](xCloud#cloudflare-enterprise-purging).
+
 ## Host-managed layers
 
 On a site behind a Cloudflare layer your token cannot address (a host-managed edge, or a proxy in another account), a purge can be accepted for your zone while visitors keep receiving a copy held by the other layer.

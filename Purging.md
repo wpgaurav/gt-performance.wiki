@@ -1,6 +1,6 @@
 # Purging
 
-What a content change removes from the cache, how to see that before it happens, and how to purge by hand. A purge covers the origin page cache first, then the edge: xCloud's host caches when that integration is on, and Cloudflare when it is connected and xCloud does not own the edge.
+What a content change removes from the cache, how to see that before it happens, and how to purge by hand. A purge covers the origin page cache first, then the edge: xCloud Cloudflare Enterprise when xCloud's purge plugin is installed, xCloud's host caches when that integration is on, and Cloudflare when it is connected and xCloud does not own the edge.
 
 ## The policy for publishing and updating
 
@@ -37,15 +37,23 @@ The related set cannot see a post in a query loop, a "latest posts" grid, a widg
 | `term:<id>` | ran a query limited to that term | a post joins or leaves the term |
 | `pt:<type>` | ran any other query over that post type (`*` for several) | a post of that type is published, withdrawn, re-dated, reordered, or changes terms |
 | `ptv:<type>` | ordered posts by something any edit can change (modified date, comment count, meta value, random) | any change to a post of that type |
-| `broad:*` | recorded more than 300 dependencies, or ran more than 200 queries | anything changes |
+| `broad:*` | is still over 300 dependencies after the step below, or ran more than 200 queries | anything changes |
 
-Queries are collected at `pre_get_posts`, so `get_posts()` and the Latest Posts block count even though they suppress filters. Paginated archive pages record the same listing signatures as page 1, which is how a new post pushes the right later pages out of the cache.
+Queries are collected at `pre_get_posts`, so `get_posts()` and the Latest Posts block count even though they suppress filters. Paginated archive pages record the same listing signatures as page 1.
+
+### Pages with long listings
+
+A page is capped at 300 dependencies. A docs sidebar listing every doc, or an archive widget listing hundreds of posts, goes past that easily. Since 1.3.6, the posts such a page lists are replaced by one `ptv:<type>` per post type. A docs page then depends on any change to a doc, and a blog post save leaves it alone.
+
+The page's own post, embedded reusable blocks and menus, and its `pt:` and `term:` signatures are kept. Only a page still over the cap falls back to `broad:*`. Before 1.3.6 every page over the cap became `broad:*`, so every change on the site purged it.
 
 On publish and update, with the `related` policy only:
 
 - **Content edits.** Pages that showed the post, or listed its type in an order an edit can change.
-- **Publishing, re-dating, reordering, re-parenting.** Every listing the post joins or leaves, including later pages of those listings.
+- **Publishing, re-dating, reordering, re-parenting.** Every listing the post joins or leaves.
 - **Child pages.** A change to a page with a parent also reaches pages recorded against the parent.
+
+Since 1.3.6, these purges reach **page one** of each listing only. Page two and later (`/page/N/` under the site's pagination base, or `paged=N`) refresh when their cached copies expire, within **Fresh TTL**. Return `true` from `gt_performance_purge_paginated_listings` to purge every page again. A term change (below) still purges every recorded page of the archives involved.
 
 Under any policy except `none`, while the page cache is on:
 
@@ -99,7 +107,7 @@ The last line reports how many pages have recorded dependencies under the curren
 
 | Where | Action | Does |
 |---|---|---|
-| **Dashboard > Operations** | **Purge GT cache** | Every stored page, then a full edge purge (this site's hostnames at Cloudflare). Waits for Cloudflare before reporting |
+| **Dashboard > Operations** | **Purge GT cache** | Every stored page, then a full edge purge: this site's hostnames at Cloudflare, or a whole-site purge at xCloud Cloudflare Enterprise. Waits for the edge before reporting |
 | Admin bar > GT Performance | **Purge this URL** | The current page (and its mobile variant), then that URL at the edge |
 | Admin bar | **Purge and verify this URL** | Purge, then a verified receipt (below) |
 | Admin bar | **Warm this URL** | Requests the current page with `X-GT-Preload`, which rebuilds it when it is missing or stale |
@@ -107,6 +115,7 @@ The last line reports how many pages have recorded dependencies under the curren
 | WP-CLI | `wp gt-performance cache purge` | Everything, origin and edge |
 | WP-CLI | `wp gt-performance cache purge --page-url=<url>` | One URL, origin and edge |
 | WP-CLI | `wp gt-performance cloudflare purge [--page-url=<url>]` | Cloudflare only: this site's hostnames, or one URL |
+| WP-CLI | `wp gt-performance xcloud purge [--page-url=<url>]` | xCloud Cloudflare Enterprise only: the whole site, or one URL. Needs xCloud's purge plugin |
 
 The admin-bar menu appears for users who can `manage_options`. The per-URL items appear on front-end pages of this site only. A full purge starts a [warm run](Cache-Warming) when warming is on.
 
@@ -147,7 +156,9 @@ Purges triggered during a request are collected and sent to Cloudflare once, at 
 
 A full purge at Cloudflare purges this site's canonical hostnames (the hosts of `home_url()` and `site_url()`, plus any added with `gt_performance_canonical_hosts`), not the whole zone, so other sites and subdomains that share the zone keep their cache. Purge by hostname works on every Cloudflare plan. A successful full purge supersedes pending URL retries. Every Cloudflare sync, including the one [Setup](Setup) runs, also purges this site's hostnames after writing the rule. The latest result is on the Cloudflare tab. See [Cloudflare](Cloudflare).
 
-The xCloud integration runs at most one host-cache purge per request, whether one URL or everything changed. See [xCloud](xCloud).
+The xCloud integration runs at most one host-cache purge per request, whether one URL or everything changed.
+
+With xCloud's automatic cache purge plugin installed, the same batch goes to xCloud Cloudflare Enterprise instead of Cloudflare, once per request, 50 URLs per call. A batch over 300 URLs sends only the URLs a post change names directly (its permalink, home and archives), because xCloud drops anything larger. `gt_performance_purged_urls` passes those URLs, with their query-string copies, as its third argument. See [xCloud](xCloud#cloudflare-enterprise-purging).
 
 The edge integrations load on admin, cron, AJAX, REST and WP-CLI requests and for signed-in users, and on any other request the moment a purge fires. So a purge from a signed-out visitor's request, such as a comment WordPress approves on the spot or a classic WooCommerce checkout that sells a product out, reaches Cloudflare and xCloud as well as the origin.
 

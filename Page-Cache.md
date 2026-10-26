@@ -92,6 +92,8 @@ Defaults:
 
 - **Ignored** (cached, parameter dropped from the key): `fbclid`, `gclid`, `gbraid`, `msclkid`, `utm_campaign`, `utm_content`, `utm_medium`, `utm_source`, `utm_term`
 - **Bypassed**: `add-to-cart`, `customize_changeset_uuid`, `elementor-preview`, `fluent-cart`, `preview`, `s`, `wc-ajax`, `gtperf_verify`, `gtperf_safe_mode`, `gtperf_css_preview`, `gtperf_css_build`, `gtperf_js`
+While `s` is bypassed, search results are not cached in their permalink form either (`/search/<terms>/`), since 1.3.6. That form has no query string, so bots replaying old search links used to fill the cache. Removing `s` from the list caches both forms.
+
 - **Cached separately per value**: none
 - **Bypass paths**: `/wp-admin/`, `/wp-login.php`, `/wp-cron.php`, `/wp-json/`, `/xmlrpc.php`
 - **Bypass cookies**: `comment_author_`, `wordpress_logged_in_`, `wordpress_no_cache`, `wp-postpass_`
